@@ -5781,6 +5781,7 @@ function xrLoop(){
   xrGrabStep();
   XR.pos.y = THREE.MathUtils.clamp(XR.pos.y, 0.1, 3);
   tc.visible = false;                                       // манипулятор программы в VR не нужен
+  xrNoCull();
   try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrPanelSync(); }
   catch (err) { if (!XR.warned) { XR.warned = true; console.error(err); xrNote('Ошибка в VR: ' + (err.message || err)); } xrApplyRig(); xrRig.updateMatrixWorld(true); }
   renderer.render(scene, persp);
@@ -5788,6 +5789,11 @@ function xrLoop(){
 /* Вход в VR устроен как в примере three.js (webxr_vr_sandbox): обработчики начала и конца сессии вешаются один раз,
    сессию запускает стандартная кнопка VRButton (она сама проверяет https и поддержку очков); наша собственная кнопка — запасной путь. */
 let xrSave = null, xrModels = null, xrVRBtn = null;
+/* Отсечение по пирамиде видимости в VR выключаем. Камера сидит в рамке с масштабом 500×, а three.js считает «общую» пирамиду для двух глаз
+   по расстоянию между глазами в мировых единицах (32 вместо 0,064 м) — ближняя плоскость уезжает на ~13 м, и всё, что ближе, отбрасывается:
+   остаются лишь огромные небо и пол. Рисовать же глаза это не мешает, поэтому просто не даём объектам отсекаться. */
+const xrCulled = new Map();
+function xrNoCull(){ scene.traverse(o => { if (o.frustumCulled !== false) { if (!xrCulled.has(o)) xrCulled.set(o, o.frustumCulled); o.frustumCulled = false; } }); }
 function xrOnStart(){
   xrSave = { prevTc:tc.visible, bg:scene.background, cam:{ p:persp.position.clone(), q:persp.quaternion.clone(), s:persp.scale.clone(), near:persp.near, far:persp.far, zoom:persp.zoom } };
   XR.rot = 0; XR.scale = 0.002; XR.pos.set(0, 0.85, -0.65); XR.sq = [false, false]; XR.g = null; XR.tool = 'select'; XR.drag = null; XR.trig = false; XR.warned = false; XR.sig = ''; XR.hit = { kind:'none' }; XR.pad = null; XR.live = '';
@@ -5816,6 +5822,7 @@ function xrOnEnd(){
     persp.position.copy(sv.cam.p); persp.quaternion.copy(sv.cam.q); persp.scale.copy(sv.cam.s); persp.zoom = sv.cam.zoom; persp.updateMatrix();
     scene.background = sv.bg; tc.visible = sv.prevTc; persp.near = sv.cam.near; persp.far = sv.cam.far; persp.updateProjectionMatrix();
   }
+  xrCulled.forEach((v, o) => { o.frustumCulled = v; }); xrCulled.clear();
   tc.enabled = true; XR.session = null; resize(); sfx('dialog');
 }
 renderer.xr.addEventListener('sessionstart', xrOnStart);
