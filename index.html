@@ -5350,7 +5350,7 @@ const XR_PW = 1024, XR_PH = 832;
 const XR_TOOLS = [['select', 'Выбор'], ['move', 'Двигать'], ['lift', 'Поднять'], ['rotate', 'Вращать'], ['scale', 'Размер'], ['tweak', 'Сдвинуть'], ['press', 'Вытянуть'], ['fillet', 'Скругление'], ['chamfer', 'Фаска'], ['shell', 'Оболочка']];
 const XR_KEYS = [['7','7'],['8','8'],['9','9'],['back','⌫'],['4','4'],['5','5'],['6','6'],['neg','±'],['1','1'],['2','2'],['3','3'],['dot',',']];
 const XR_COLORS = [0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x2f8fe0, 0x9b59b6, 0xecf0f1, 0x34495e];
-const XR_TIPS = { page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K чётче', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
+const XR_TIPS = { page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'ar:place':'Навести луч на настоящий стол или пол и нажать курок: стол с фигурами встанет туда', 'ar:free':'Снять закрепление: стол снова можно двигать свободно', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K чётче', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
   tweak:'Сдвинуть: грань, ребро или угол', press:'Вытянуть: тянуть грань вдоль нормали', fillet:'Скругление: выберите рёбра и задайте радиус', chamfer:'Фаска: выберите рёбра и задайте размер', shell:'Оболочка: сделать фигуру полой',
   stab:'Стабилизация луча: гасит дрожь руки. Сильная — точнее, но с лёгкой задержкой', geo:'Привязка к фигурам: края и центры выравниваются по соседним фигурам и столу', hand:'Поменять руки местами: указатель и палитра', reset:'Вернуть размер и положение стола', multi:'Включено: курок добавляет фигуру в выбор', undo:'Отменить последнее действие', redo:'Вернуть отменённое действие', dup:'Копировать выбранное', del:'Удалить выбранное',
   ok:'Применить операцию', no:'Отменить операцию', 'c:add':'Объединить выбранные в одну фигуру', 'c:sub':'Вычесть остальные из первой выбранной', 'c:int':'Оставить только общую часть', grp:'Сгруппировать выбранные',
@@ -5382,6 +5382,7 @@ function xrLayout(){
     bt('v:save', 'Сохранить', 522, 0); bt('v:stl', 'Экспорт STL', 522, 1); bt('v:all', 'Выбрать всё', 522, 2); bt('v:clear', 'Снять выбор', 522, 3);
     const fw = (XR_PW - gx * 2 - 4 * 10) / 5, fb = (k, id, label, extra = {}) => L.push(Object.assign({ id, label, x:gx + k * (fw + 10), y:662, w:fw, h:58, small:true }, extra));
     if (XR.mr) fb(0, 'bg:none', 'Фон: ваша комната', { disabled:true }); else fb(0, 'bg:next', 'Фон: ' + xrBgName(), { active:XR.bg.kind === 'preset' }); if (!XR.mr) fb(1, 'bg:rnd', XR.bg.busy ? 'Загрузка…' : 'Из сети', { active:XR.bg.kind === 'web', disabled:XR.bg.busy });
+    if (XR.mr) { fb(1, 'ar:place', XR.place ? 'Целюсь…' : 'На стол', { active:XR.place }); fb(2, 'ar:free', XR.ar && XR.ar.anchor ? 'Открепить' : 'Не закреплён', { disabled:!(XR.ar && XR.ar.anchor) }); }
     if (!XR.mr) { fb(2, 'bg:own', 'Своя…', { active:XR.bg.kind === 'own' }); fb(3, 'bg:lit', 'Свет: ' + (XR.bg.lit ? 'вкл' : 'выкл'), { active:XR.bg.lit }); fb(4, 'bg:q', 'Сеть: ' + XR.bg.q.toUpperCase()); }
     return L;
   }
@@ -5419,6 +5420,7 @@ function xrWrap(c, text, maxW){
 function xrHint(){
   const o = faceOp;
   if (XR.pad) return 'Введите число и нажмите ОК.';
+  if (XR.place && !faceOp) return XR.ar && XR.ar.pose ? 'Поверхность найдена — курок, чтобы поставить стол' : 'Наведите луч на стол или пол: появится кольцо';
   if (XR.page === 'view' && !o) return XR.ruler ? 'Линейка: курок на первой точке, затем на второй. Третье нажатие — заново.' : 'Страница «Вид»: подсветка, линейка, цвет, сохранение. Вернуться — «◂ Правка».';
   if (XR.live) return XR.live;
   if (o) return glyphInfo().replace(/<[^>]+>/g, '') + (o.origin ? (o.tool === 'tweak' ? ' Потяните оранжевый шар; ось — кнопками.' : ' Оранжевый шар — потяните курком, чтобы задать размер.') : '');
@@ -5443,7 +5445,7 @@ function xrDraw(){
   const sec = (t, y) => { c.fillText(t.split('').join(' '), 28, y); };
   const vw = XR.page === 'view' && !o;
   if (!XR.pad) sec(vw ? 'ВИД' : 'ИНСТРУМЕНТЫ', 132);
-  if (vw && !XR.pad) { sec('ЦВЕТ ВЫБРАННОГО', 392); sec('ПРОЕКТ', 510); sec('ФОН ОКРУЖЕНИЯ', 650); c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(selection.length ? 'выбрано: ' + selection.length + ' · ' + selection[0].name : 'ничего не выбрано', XR_PW - 28, 392); c.textAlign = 'left'; }
+  if (vw && !XR.pad) { sec('ЦВЕТ ВЫБРАННОГО', 392); sec('ПРОЕКТ', 510); sec(XR.mr ? 'СМЕШАННАЯ РЕАЛЬНОСТЬ' : 'ФОН ОКРУЖЕНИЯ', 650); c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(selection.length ? 'выбрано: ' + selection.length + ' · ' + selection[0].name : 'ничего не выбрано', XR_PW - 28, 392); c.textAlign = 'left'; }
   if (XR.pad) {
     xrRR(c, 24, 130, XR_PW - 48, 96, 22); c.fillStyle = '#0d1522'; c.fill(); c.lineWidth = 2; c.strokeStyle = XRC.line; c.stroke();
     c.fillStyle = XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif'; c.fillText(XR.pad.title, 46, 168);
@@ -5510,7 +5512,7 @@ function xrBuildUI(){
 }
 function xrPanelSync(){
   const sig = [XR.tool, XR.prim, XR.lefty, faceOp ? faceOp.tool + faceOp.val + faceOp.delta.join(',') + XR.axis + '|' + faceOp.picks.length + (faceOp.item ? faceOp.item.name : '') : '-', XR.hoverBtn, XR.note, performance.now() - XR.noteT < 6000,
-    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
+    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
   if (sig !== XR.sig) { XR.sig = sig; xrDraw(); }
 }
 
@@ -5670,6 +5672,8 @@ async function xrPress(b){
   if (id.startsWith('col:')) return setColor(parseInt(id.slice(4), 10));
   if (id.startsWith('v:')) return xrViewPress(id.slice(2));
   if (id.startsWith('bg:')) return xrBgPress(id.slice(3));
+  if (id === 'ar:place') { XR.place = !XR.place; return xrNote(XR.place ? 'Наведите луч на стол или пол и нажмите курок' : 'Отменено'); }
+  if (id === 'ar:free') { const A = XR.ar; if (A && A.anchor) { try { A.anchor.delete(); } catch (_) {} A.anchor = null; A.dirty = false; } return xrNote('Стол откреплён'); }
   if (id === 'geo') { XR.geo = !XR.geo; xrSaveSet(); return xrNote('Привязка к фигурам ' + (XR.geo ? 'включена' : 'выключена')); }
   if (id === 'stab') { XR.stab = (XR.stab + 1) % 3; XR.sd = null; xrSaveSet(); return xrNote('Стабилизация луча: ' + ['выключена', 'средняя', 'сильная'][XR.stab]); }
   if (id === 'hand') { XR.lefty = !XR.lefty; xrSaveSet(); return xrNote(XR.lefty ? 'Левая рука — указатель, правая — палитра' : 'Правая рука — указатель, левая — палитра'); }
@@ -5769,6 +5773,60 @@ function xrBgPress(id){
   if (id === 'own') { xrNote('Откроется выбор файла — возможно, браузер выйдет из VR. Надёжнее выбрать панораму заранее в окне «VR»'); return xrBgPickFile(); }
   if (id === 'lit') { XR.bg.lit = !XR.bg.lit; xrBgApply(); xrSaveSet(); return xrNote(XR.bg.lit ? 'Свет от фона включён' : 'Свет от фона выключен'); }
   if (id === 'q') { XR.bg.q = XR.bg.q === '1k' ? '2k' : XR.bg.q === '2k' ? '4k' : '1k'; xrSaveSet(); return xrNote('Следующая панорама из сети: ' + XR.bg.q.toUpperCase()); }
+}
+
+/* ---- смешанная реальность: поиск поверхностей (hit-test) и закрепление стола в комнате (anchors) ---- */
+function xrArEnd(){
+  const A = XR.ar; if (A) {
+    try { A.src && A.src.cancel(); } catch (_) {} try { A.anchor && A.anchor.delete(); } catch (_) {}
+    if (A.ret) { A.ret.removeFromParent(); A.ret.geometry.dispose(); A.ret.material.dispose(); }
+  }
+  XR.ar = null; XR.place = false;
+}
+function xrArUpdate(){
+  if (!XR.mr) return;
+  const fr = renderer.xr.getFrame && renderer.xr.getFrame(), ses = renderer.xr.getSession && renderer.xr.getSession(), ref = renderer.xr.getReferenceSpace && renderer.xr.getReferenceSpace();
+  if (!fr || !ses || !ref) return;
+  const A = XR.ar = XR.ar || { src:null, ptr:-1, busy:false, anchor:null, last:XR.pos.clone(), t:0, dirty:false, pose:null, ret:null, noAnc:!fr.createAnchor, mk:false };
+  const now = performance.now();
+  if (!A.ret) {
+    A.ret = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color:0x4fa3ff, depthTest:false, transparent:true, opacity:.95 }));
+    A.ret.renderOrder = 120; A.ret.visible = false; xrRig.add(A.ret);
+  }
+  // поиск поверхностей: луч указывающей руки
+  if (XR.place) {
+    const pi = xrRay.indexOf(xrPointer()), is = pi >= 0 && xrRay[pi].userData.src;
+    if (is && !A.busy && (A.ptr !== pi || !A.src) && A.ptr !== -2) {
+      A.busy = true; try { A.src && A.src.cancel(); } catch (_) {} A.src = null; A.ptr = pi;
+      ses.requestHitTestSource({ space:is.targetRaySpace }).then(src => { A.src = src; A.busy = false; })
+        .catch(e => { A.busy = false; A.ptr = -2; XR.place = false; xrNote('Поиск поверхностей недоступен: ' + (e && e.message || e)); });
+    }
+    A.pose = null;
+    if (A.src) {
+      let rs = []; try { rs = fr.getHitTestResults(A.src); } catch (_) {}
+      for (const r of rs) {
+        const p = r.getPose(ref); if (!p) continue;
+        const o = p.transform.orientation, n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(o.x, o.y, o.z, o.w));
+        if (n.y > 0.8) { A.pose = new THREE.Vector3(p.transform.position.x, p.transform.position.y, p.transform.position.z); break; }
+      }
+    }
+  } else if (A.src) { try { A.src.cancel(); } catch (_) {} A.src = null; A.ptr = -1; A.pose = null; }
+  A.ret.visible = !!(XR.place && A.pose); if (A.ret.visible) A.ret.position.copy(A.pose);
+  // закрепление: пока стол двигают — ждём; остановили — крепим к комнате; потом стол следует за якорем
+  if (XR.pos.distanceTo(A.last) > 1e-4) { A.dirty = true; A.t = now; A.last.copy(XR.pos); return; }
+  if (A.dirty) {
+    if (now - A.t > 400 && !XR.g && !XR.drag && !A.noAnc && !A.mk) {
+      A.mk = true; const old = A.anchor; A.dirty = false;
+      fr.createAnchor(new XRRigidTransform({ x:XR.pos.x, y:XR.pos.y, z:XR.pos.z }, { x:0, y:0, z:0, w:1 }), ref)
+        .then(a => { A.mk = false; if (XR.ar !== A) { try { a.delete(); } catch (_) {} return; } try { old && old.delete(); } catch (_) {} A.anchor = a; })
+        .catch(e => { A.mk = false; A.noAnc = true; xrNote('Закрепить стол не удалось: ' + (e && e.message || e)); });
+    }
+    return;
+  }
+  if (A.anchor) {
+    let p = null; try { p = fr.getPose(A.anchor.anchorSpace, ref); } catch (_) {}
+    if (p) { XR.pos.set(p.transform.position.x, p.transform.position.y, p.transform.position.z); A.last.copy(XR.pos); }
+  }
 }
 
 /* ---- страница «Вид» ---- */
@@ -5906,6 +5964,12 @@ function xrDown(){
     }
     const t0 = xrLineParam(XR.o, XR.d, o.origin, o.n);
     if (t0 !== null) { XR.drag = { kind:'val', t0, v0:o.val }; xrPulse(xrPointer(), 0.3, 20); }
+    return;
+  }
+  if (XR.place && !faceOp) {
+    const A = XR.ar;
+    if (A && A.pose) { XR.pos.copy(A.pose); XR.g = null; XR.place = false; xrPulse(xrPointer(), 0.5, 40); xrNote(A.noAnc ? 'Стол поставлен (закрепление в этих очках недоступно)' : 'Стол поставлен и закреплён на месте'); }
+    else xrNote('Поверхность не найдена — наведите луч на стол или пол');
     return;
   }
   if (XR.ruler && !faceOp) {
@@ -6147,7 +6211,7 @@ function xrLoop(){
   XR.pos.y = THREE.MathUtils.clamp(XR.pos.y, 0.1, 3);
   tc.visible = false;                                       // манипулятор программы в VR не нужен
   xrNoCull();
-  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrRulerUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); }
+  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrArUpdate(); xrRulerUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); }
   catch (err) { if (!XR.warned) { XR.warned = true; console.error(err); xrNote('Ошибка в VR: ' + (err.message || err)); } xrApplyRig(); xrRig.updateMatrixWorld(true); }
   renderer.render(scene, persp);
 }
@@ -6186,7 +6250,7 @@ function xrOnEnd(){
   xrRay.forEach(r => { r.removeFromParent(); r.children.forEach(ch => { ch.geometry && ch.geometry.dispose(); ch.material && ch.material.dispose(); }); r.clear(); delete r.userData.beam; delete r.userData.tip; delete r.userData.body; });
   if (xrUI) { xrUI.panel.removeFromParent(); disposeTree(xrUI.panel); xrUI = null; }
   if (xrHandle) { (xrHandle.guideMs || []).forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); scene.remove(xrHandle.g, xrHandle.dim); disposeTree(xrHandle.g); disposeTree(xrHandle.dim); xrHandle = null; }
-  xrBgClear(); if (xrEnv) { xrRig.remove(xrEnv.g); disposeTree(xrEnv.g); xrEnv = null; }
+  xrArEnd(); xrBgClear(); if (xrEnv) { xrRig.remove(xrEnv.g); disposeTree(xrEnv.g); xrEnv = null; }
   xrViewApply(); xrRulerClear(); if (XR.vm) { XR.vm.removeFromParent(); XR.vm.geometry.dispose(); XR.vm.material.dispose(); XR.vm = null; }
   persp.removeFromParent(); scene.remove(xrRig);
   const sv = xrSave; xrSave = null; XR.mr = false;
@@ -6222,7 +6286,7 @@ function xrGuard(){
   const rs = navigator.xr.requestSession.bind(navigator.xr), ss = renderer.xr.setSession.bind(renderer.xr);
   const fail = (stage, e, tried) => { if (XR.quiet) return; console.error('VR:', stage, e); uiAlert(`Этап: ${stage} · ${e && e.name}: ${e && e.message}` + (tried ? ` · пробовал: ${tried}` : ''), { type:'error', title:'Не удалось войти в VR' }); };
   navigator.xr.requestSession = async (mode, init = {}) => {
-    const full = init.optionalFeatures || [], sets = [full, full.filter(f => f === 'local-floor' || f === 'bounded-floor'), full.filter(f => f === 'local-floor'), []];
+    const full = init.optionalFeatures || [], sets = [full, full.filter(f => f !== 'hand-tracking' && f !== 'layers'), full.filter(f => f === 'local-floor' || f === 'bounded-floor'), full.filter(f => f === 'local-floor'), []];
     const uniq = sets.filter((a, i) => sets.findIndex(b => b.join() === a.join()) === i);
     let first = null;
     for (const optionalFeatures of uniq) {
@@ -6239,7 +6303,7 @@ function xrGuard(){
 }
 function xrStart(mode = 'immersive-vr'){     // запасной вход, если кнопка VRButton не загрузилась; 'immersive-ar' — смешанная реальность (прозрачный фон)
   xrGuard();
-  return navigator.xr.requestSession(mode, { optionalFeatures:['local-floor', 'bounded-floor', 'hand-tracking', 'layers'] })
+  return navigator.xr.requestSession(mode, { optionalFeatures:['local-floor', 'bounded-floor', 'hand-tracking', 'layers'].concat(mode === 'immersive-ar' ? ['hit-test', 'anchors'] : []) })
     .then(ses => { XR.session = ses; return renderer.xr.setSession(ses); });
 }
 async function vrDialog(){
@@ -6255,7 +6319,7 @@ async function vrDialog(){
     : 'Очки или режим VR сейчас недоступны. Подключите очки (Quest Link / Air Link) или откройте страницу в браузере самих очков.';
   const body = `<div style="max-height:58vh;overflow:auto;padding-right:6px"><p style="margin:0 0 10px">${status}</p>
     ${vrBtn ? '<div id="vrHost" style="margin:0 0 12px"></div>' : ''}
-    <p style="margin:0 0 12px;line-height:1.5">${ar ? '<b>Смешанная реальность:</b> кнопка «Смешанная реальность» внизу окна — фон прозрачный, вы видите свою комнату, а стол с фигурами висит в ней. Двигайте его грипом, ставьте на настоящий стол.' : 'Смешанная реальность (видеть комнату вместо фона) здесь недоступна: нужен «Браузер Meta Quest» с включённым пропуском камер (passthrough).'}</p>
+    <p style="margin:0 0 12px;line-height:1.5">${ar ? '<b>Смешанная реальность:</b> кнопка «Смешанная реальность» внизу окна — фон прозрачный, вы видите свою комнату, а стол с фигурами висит в ней. Кнопка «На стол» в палитре (страница «Вид») ищет настоящую поверхность: наведите луч на стол или пол, нажмите курок — стол с фигурами встанет туда и закрепится в комнате, даже если вы пройдётесь вокруг. Грипом его можно сдвинуть, после остановки он закрепится заново.' : 'Смешанная реальность (видеть комнату вместо фона) здесь недоступна: нужен «Браузер Meta Quest» с включённым пропуском камер (passthrough).'}</p>
     <p style="margin:0 0 6px"><b>Как это работает в VR</b></p>
     <ul style="margin:0 0 10px;padding-left:18px;line-height:1.55">
       <li>Вы стоите на полу с сеткой 0,5 м под небом; стол с фигурами парит перед вами (200 мм → 40 см). Можно ходить вокруг.</li>
