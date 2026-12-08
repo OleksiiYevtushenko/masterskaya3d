@@ -5212,18 +5212,28 @@ renderer.xr.setReferenceSpaceType('local-floor');
 const XR = { rot:0, scale:0.002, pos:new THREE.Vector3(0, 0.85, -0.65), session:null, sq:[false, false], g:null, btn:{},
   quiet:false, tool:'select', prim:'box', axis:'free', raxis:'z', pad:null, live:'', multi:false, shift:false, lefty:false, trig:false, drag:null, hit:{ kind:'none' }, hoverBtn:null, note:'', noteT:0, sig:'', warned:false, hoverT:0, o:null, d:null };
 const xrRig = new THREE.Group(); xrRig.matrixAutoUpdate = false; xrRig.name = 'xrRig';
+{ let sv = {}; try { sv = JSON.parse(localStorage.getItem('m3d.vr') || '{}') || {}; } catch (_) {}
+  XR.lefty = !!sv.lefty; XR.palScale = Math.min(1.8, Math.max(0.6, +sv.palScale || 1)); XR.pinned = false; XR.stab = sv.stab === undefined ? 1 : Math.min(2, Math.max(0, +sv.stab | 0)); XR.geo = sv.geo !== false; XR.vig = sv.vig !== false; XR.sd = null; XR.hist = []; XR.lastT = 0; XR.prevRaw = null; }
+let xrSaveT = 0;
+function xrSaveSet(){ clearTimeout(xrSaveT); xrSaveT = setTimeout(() => { try { localStorage.setItem('m3d.vr', JSON.stringify({ lefty:XR.lefty, palScale:+XR.palScale.toFixed(2), stab:XR.stab, geo:XR.geo, vig:XR.vig, bg:XR.bg.idx, bq:XR.bg.q, blit:XR.bg.lit })); } catch (_) {} }, 400); }
 const vrRay = new THREE.Raycaster();
+if (XR.stab === undefined) XR.stab = 1; if (XR.geo === undefined) XR.geo = true;
+{ let sv = {}; try { sv = JSON.parse(localStorage.getItem('m3d.vr') || '{}'); } catch (_) {}
+  XR.bg = { idx:Math.min(4, Math.max(0, +sv.bg | 0)), q:['1k', '2k', '4k'].includes(sv.bq) ? sv.bq : '2k', lit:!!sv.blit, tex:null, name:'', kind:'preset', ids:null, busy:false, env:null }; }
+XR.page = 'main'; XR.wire = false; XR.xray = false; XR.shade = false; XR.ruler = false; XR.vig = true; XR.rl = null; XR.vf = 0; XR.vigA = 0; XR.mvT = 0; XR.mvSig = 0;
 let xrUI = null, xrEnv = null, xrHandle = null;
 const xrRay = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
   c.addEventListener('connected', e => { c.userData.src = e.data; });
   c.addEventListener('disconnected', () => { c.userData.src = null; });
-  c.addEventListener('squeezestart', () => { XR.sq[i] = true; xrRebase(); });
-  c.addEventListener('squeezeend', () => { XR.sq[i] = false; xrRebase(); });
+  c.addEventListener('squeezestart', () => { if (xrIsHand(i)) return; XR.sq[i] = true; xrRebase(); });
+  c.addEventListener('squeezeend', () => { if (xrIsHand(i)) return; XR.sq[i] = false; xrRebase(); });
   c.addEventListener('selectstart', () => { if (c === xrPointer()) xrDown(); });
   c.addEventListener('selectend', () => { if (c === xrPointer()) xrUp(); });
   return c;
 });
+const xrHands = [0, 1].map(i => renderer.xr.getHand(i));
+function xrIsHand(i){ const u = xrRay[i] && xrRay[i].userData.src; return !!(u && u.hand); }
 const xrHandOf = c => c.userData.src && c.userData.src.handedness;
 function xrPointer(){
   const want = XR.lefty ? 'left' : 'right';
@@ -5231,7 +5241,7 @@ function xrPointer(){
 }
 function xrPalette(){
   const want = XR.lefty ? 'right' : 'left', p = xrPointer();
-  return xrRay.find(c => c !== p && xrHandOf(c) === want) || null;
+  return xrRay.find(c => c !== p && xrHandOf(c) === want && !(c.userData.src && c.userData.src.hand)) || null;    // у руки без контроллера палитру вешаем в воздухе
 }
 function xrNote(msg){ XR.note = String(msg); XR.noteT = performance.now(); }
 function xrPulse(c, a = 0.25, ms = 25){
@@ -5250,17 +5260,27 @@ function xrApplyRig(){
   xrRig.matrix.copy(_m).invert(); xrRig.matrixWorldNeedsUpdate = true;     // очки → модель
 }
 const xrYaw = q => { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); return Math.atan2(-f.x, -f.z); };
+/* Захват стола. С контроллером — боковая кнопка; с руками — щипок большого и среднего пальцев (щипок указательным — это «курок»). */
+function xrGP(i){ const hd = xrHands[i], j = hd.joints && hd.joints['thumb-tip']; return xrIsHand(i) && j ? j.position.clone() : xrRay[i].position.clone(); }
+const xrGY = i => xrIsHand(i) ? 0 : xrYaw(xrRay[i].quaternion);
 function xrRebase(){
   const h = [0, 1].filter(i => XR.sq[i]); XR.g = null; if (!h.length) return;
-  if (h.length === 1) { const c = xrRay[h[0]]; XR.g = { n:1, i:h[0], p:c.position.clone(), yaw:xrYaw(c.quaternion), pos:XR.pos.clone(), rot:XR.rot }; return; }
-  const a = xrRay[0].position, b = xrRay[1].position, v = b.clone().sub(a);
+  if (h.length === 1) { XR.g = { n:1, i:h[0], p:xrGP(h[0]), yaw:xrGY(h[0]), pos:XR.pos.clone(), rot:XR.rot }; return; }
+  const a = xrGP(0), b = xrGP(1), v = b.clone().sub(a);
   XR.g = { n:2, p:a.clone().add(b).multiplyScalar(0.5), d:Math.max(0.05, v.length()), yaw:Math.atan2(-v.z, v.x), pos:XR.pos.clone(), rot:XR.rot, scale:XR.scale };
+}
+function xrTogglePin(){
+  if (!xrUI) return;
+  xrRig.updateMatrixWorld(true);
+  if (!XR.pinned) { xrRig.attach(xrUI.panel); XR.pinned = true; xrNote('Палитра закреплена в воздухе. Нажмите стик ещё раз — вернуть в руку'); }
+  else { XR.pinned = false; xrNote('Палитра снова в руке'); }
+  sfx('click');
 }
 function xrGrabStep(){
   const g = XR.g; if (!g) return;
   let p, yaw, s = 1;
-  if (g.n === 1) { const c = xrRay[g.i]; p = c.position; yaw = xrYaw(c.quaternion); }
-  else { const a = xrRay[0].position, b = xrRay[1].position, v = b.clone().sub(a); p = a.clone().add(b).multiplyScalar(0.5); s = v.length() / g.d; yaw = Math.atan2(-v.z, v.x); }
+  if (g.n === 1) { p = xrGP(g.i); yaw = xrGY(g.i); }
+  else { const a = xrGP(0), b = xrGP(1), v = b.clone().sub(a); p = a.clone().add(b).multiplyScalar(0.5); s = v.length() / g.d; yaw = Math.atan2(-v.z, v.x); }
   const dy = yaw - g.yaw, cs = Math.cos(dy), sn = Math.sin(dy), rx = (g.pos.x - g.p.x) * s, rz = (g.pos.z - g.p.z) * s;
   XR.pos.set(p.x + rx * cs + rz * sn, p.y + (g.pos.y - g.p.y) * s, p.z - rx * sn + rz * cs);
   XR.rot = g.rot + dy;
@@ -5296,10 +5316,10 @@ function xrBuildEnv(){
     beam.scale.set(0.0022, 0.0022, 1); beam.renderOrder = 90; beam.visible = false;
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), new THREE.MeshBasicMaterial({ color:0xffffff, depthTest:false }));
     tip.renderOrder = 91; tip.visible = false;
-    r.add(body, dot, beam, tip); r.userData.beam = beam; r.userData.tip = tip; r.userData.body = body; xrRig.add(r); return dot;
+    r.add(body, dot, beam, tip); r.userData.beam = beam; r.userData.tip = tip; r.userData.body = body; r.userData.dot = dot; xrRig.add(r); return dot;
   });
   xrRig.add(g);
-  return { g, shadow, dots };
+  return { g, shadow, dots, skyM, floor, grid };
 }
 function xrEnvUpdate(){
   if (!xrEnv) return;
@@ -5329,6 +5349,13 @@ const xrRR = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(
 const XR_PW = 1024, XR_PH = 832;
 const XR_TOOLS = [['select', 'Выбор'], ['move', 'Двигать'], ['lift', 'Поднять'], ['rotate', 'Вращать'], ['scale', 'Размер'], ['tweak', 'Сдвинуть'], ['press', 'Вытянуть'], ['fillet', 'Скругление'], ['chamfer', 'Фаска'], ['shell', 'Оболочка']];
 const XR_KEYS = [['7','7'],['8','8'],['9','9'],['back','⌫'],['4','4'],['5','5'],['6','6'],['neg','±'],['1','1'],['2','2'],['3','3'],['dot',',']];
+const XR_COLORS = [0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x2f8fe0, 0x9b59b6, 0xecf0f1, 0x34495e];
+const XR_TIPS = { page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K чётче', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
+  tweak:'Сдвинуть: грань, ребро или угол', press:'Вытянуть: тянуть грань вдоль нормали', fillet:'Скругление: выберите рёбра и задайте радиус', chamfer:'Фаска: выберите рёбра и задайте размер', shell:'Оболочка: сделать фигуру полой',
+  stab:'Стабилизация луча: гасит дрожь руки. Сильная — точнее, но с лёгкой задержкой', geo:'Привязка к фигурам: края и центры выравниваются по соседним фигурам и столу', hand:'Поменять руки местами: указатель и палитра', reset:'Вернуть размер и положение стола', multi:'Включено: курок добавляет фигуру в выбор', undo:'Отменить последнее действие', redo:'Вернуть отменённое действие', dup:'Копировать выбранное', del:'Удалить выбранное',
+  ok:'Применить операцию', no:'Отменить операцию', 'c:add':'Объединить выбранные в одну фигуру', 'c:sub':'Вычесть остальные из первой выбранной', 'c:int':'Оставить только общую часть', grp:'Сгруппировать выбранные',
+  'p:box':'Поставить куб на стол', 'p:sphere':'Поставить сферу на стол', 'p:cylinder':'Поставить цилиндр на стол', 'p:cone':'Поставить конус на стол', 'ax:free':'Двигать свободно в плоскости луча', 'ax:x':'Только по оси X', 'ax:y':'Только по оси Y', 'ax:z':'Только по оси Z', 'ax:n':'Вдоль нормали грани',
+  'ra:z':'Вращать вокруг вертикали', 'ra:x':'Вращать вокруг оси X', 'ra:y':'Вращать вокруг оси Y', rnum:'Ввести точный угол', snum:'Ввести точный масштаб в процентах', 'num:v':'Ввести точное значение', 'num:0':'Ввести сдвиг по X', 'num:1':'Ввести сдвиг по Y', 'num:2':'Ввести сдвиг по Z' };
 const XR_AXES = [['free', 'Свободно'], ['x', 'X'], ['y', 'Y'], ['z', 'Z'], ['n', 'Нормаль']];
 const XR_PRIMS = [['box', 'Куб'], ['sphere', 'Сфера'], ['cylinder', 'Цилиндр'], ['cone', 'Конус']];
 function xrLayout(){
@@ -5342,8 +5369,25 @@ function xrLayout(){
   }
   const L = [], o = faceOp, gx = 24, gap = 14, cw = (XR_PW - gx * 2 - gap * 3) / 4, col = k => gx + k * (cw + gap);
   L.push({ id:'hand', x:XR_PW - gx - 230, y:30, w:230, h:56, label:'Рука: ' + (XR.lefty ? 'левая' : 'правая'), small:true });
-  L.push({ id:'multi', x:XR_PW - gx - 340, y:100, w:340, h:42, label:'Несколько: ' + (XR.multi ? 'вкл' : 'выкл'), small:true, active:XR.multi, disabled:!!o });
-  L.push({ id:'reset', x:XR_PW - gx - 230 - 14 - 196, y:30, w:196, h:56, label:'Сброс вида', small:true });
+  L.push({ id:'reset', x:XR_PW - gx - 230 - 14 - 150, y:30, w:150, h:56, label:'Сброс', small:true });
+  L.push({ id:'page', x:XR_PW - gx - 230 - 14 - 150 - 14 - 150, y:30, w:150, h:56, label:XR.page === 'view' && !o ? 'Правка' : 'Вид ▸', small:true, disabled:!!o });
+  if (XR.page === 'view' && !o) {
+    const bt = (id, label, y, k, extra = {}) => L.push(Object.assign({ id, label, x:col(k), y, w:cw, h:100 }, extra));
+    bt('v:wire', 'Каркас', 146, 0, { active:XR.wire }); bt('v:xray', 'Рентген', 146, 1, { active:XR.xray });
+    bt('v:shade', 'Тени', 146, 2, { active:XR.shade }); bt('v:fit', 'Показать всё', 146, 3);
+    bt('v:ruler', 'Линейка', 260, 0, { active:XR.ruler }); bt('v:vig', 'Виньетка', 260, 1, { active:XR.vig });
+    bt('v:prev', '◂ Фигура', 260, 2); bt('v:next', 'Фигура ▸', 260, 3);
+    const sw = (XR_PW - gx * 2 - 7 * 10) / 8;
+    XR_COLORS.forEach((c, i) => L.push({ id:'col:' + c, label:'', color:'#' + c.toString(16).padStart(6, '0'), x:gx + i * (sw + 10), y:404, w:sw, h:64, small:true, disabled:!selection.length }));
+    bt('v:save', 'Сохранить', 522, 0); bt('v:stl', 'Экспорт STL', 522, 1); bt('v:all', 'Выбрать всё', 522, 2); bt('v:clear', 'Снять выбор', 522, 3);
+    const fw = (XR_PW - gx * 2 - 4 * 10) / 5, fb = (k, id, label, extra = {}) => L.push(Object.assign({ id, label, x:gx + k * (fw + 10), y:662, w:fw, h:58, small:true }, extra));
+    if (XR.mr) fb(0, 'bg:none', 'Фон: ваша комната', { disabled:true }); else fb(0, 'bg:next', 'Фон: ' + xrBgName(), { active:XR.bg.kind === 'preset' }); if (!XR.mr) fb(1, 'bg:rnd', XR.bg.busy ? 'Загрузка…' : 'Из сети', { active:XR.bg.kind === 'web', disabled:XR.bg.busy });
+    if (!XR.mr) { fb(2, 'bg:own', 'Своя…', { active:XR.bg.kind === 'own' }); fb(3, 'bg:lit', 'Свет: ' + (XR.bg.lit ? 'вкл' : 'выкл'), { active:XR.bg.lit }); fb(4, 'bg:q', 'Сеть: ' + XR.bg.q.toUpperCase()); }
+    return L;
+  }
+  L.push({ id:'geo', x:526, y:100, w:236, h:42, label:'К фигурам: ' + (XR.geo ? 'вкл' : 'выкл'), small:true, active:XR.geo, disabled:!!o });
+  L.push({ id:'stab', x:286, y:100, w:226, h:42, label:'Луч: ' + ['сырой', 'средний', 'сильный'][XR.stab], small:true, disabled:!!o });
+  L.push({ id:'multi', x:776, y:100, w:224, h:42, label:'Несколько: ' + (XR.multi ? 'вкл' : 'выкл'), small:true, active:XR.multi, disabled:!!o });
   const cw5 = (XR_PW - gx * 2 - gap * 4) / 5;
   XR_TOOLS.forEach(([id, label], i) => L.push({ id, label, x:gx + (i % 5) * (cw5 + gap), y:146 + Math.floor(i / 5) * (118 + gap), w:cw5, h:118,
     icon: FACE_TOOLS[id] ? FACE_TOOLS[id].icon : XRI[id], active: id === XR.tool }));
@@ -5375,6 +5419,7 @@ function xrWrap(c, text, maxW){
 function xrHint(){
   const o = faceOp;
   if (XR.pad) return 'Введите число и нажмите ОК.';
+  if (XR.page === 'view' && !o) return XR.ruler ? 'Линейка: курок на первой точке, затем на второй. Третье нажатие — заново.' : 'Страница «Вид»: подсветка, линейка, цвет, сохранение. Вернуться — «◂ Правка».';
   if (XR.live) return XR.live;
   if (o) return glyphInfo().replace(/<[^>]+>/g, '') + (o.origin ? (o.tool === 'tweak' ? ' Потяните оранжевый шар; ось — кнопками.' : ' Оранжевый шар — потяните курком, чтобы задать размер.') : '');
   return ({ select:'Наведите луч на фигуру и нажмите курок. Несколько фигур: включите «Несколько» или держите курок второй руки. Грип — взять стол.', move:'Курок на фигуре и ведите по столу.', lift:'Курок на фигуре и ведите вверх или вниз.',
@@ -5396,7 +5441,9 @@ function xrDraw(){
   c.fillStyle = XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif'; c.fillText('VR · редактирование', 118, 88);
   c.fillStyle = XRC.mut; c.font = '600 20px system-ui, "Segoe UI", Roboto, sans-serif';
   const sec = (t, y) => { c.fillText(t.split('').join(' '), 28, y); };
-  if (!XR.pad) sec('ИНСТРУМЕНТЫ', 132);
+  const vw = XR.page === 'view' && !o;
+  if (!XR.pad) sec(vw ? 'ВИД' : 'ИНСТРУМЕНТЫ', 132);
+  if (vw && !XR.pad) { sec('ЦВЕТ ВЫБРАННОГО', 392); sec('ПРОЕКТ', 510); sec('ФОН ОКРУЖЕНИЯ', 650); c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(selection.length ? 'выбрано: ' + selection.length + ' · ' + selection[0].name : 'ничего не выбрано', XR_PW - 28, 392); c.textAlign = 'left'; }
   if (XR.pad) {
     xrRR(c, 24, 130, XR_PW - 48, 96, 22); c.fillStyle = '#0d1522'; c.fill(); c.lineWidth = 2; c.strokeStyle = XRC.line; c.stroke();
     c.fillStyle = XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif'; c.fillText(XR.pad.title, 46, 168);
@@ -5404,7 +5451,7 @@ function xrDraw(){
     c.textAlign = 'right'; c.fillStyle = typed ? '#fff' : '#5d7190'; c.font = '700 60px system-ui, "Segoe UI", Roboto, sans-serif'; c.fillText(shown + (typed ? '▏' : ''), XR_PW - 130, 208);
     c.fillStyle = XRC.mut; c.font = '600 30px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'left'; c.fillText(XR.pad.unit, XR_PW - 116, 208);
   }
-  if (!XR.pad && !o) {
+  if (!XR.pad && !o && !vw) {
     sec(XR.tool === 'rotate' || XR.tool === 'scale' ? 'ПАРАМЕТРЫ' : selection.length >= 2 ? 'КОМБИНИРОВАНИЕ' : 'ДОБАВИТЬ', 430); sec('ПРАВКА', 578);
     if (selection.length >= 2 && XR.tool !== 'rotate' && XR.tool !== 'scale') { c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(`основная: ${selection[0].name} · выбрано ${selection.length}`, XR_PW - 28, 430); c.textAlign = 'left'; c.font = '600 20px system-ui, "Segoe UI", Roboto, sans-serif'; }
   }
@@ -5417,6 +5464,7 @@ function xrDraw(){
     if (b.kind === 'ok') { const g = c.createLinearGradient(0, b.y, 0, b.y + b.h); g.addColorStop(0, hv ? '#22c55e' : '#16a34a'); g.addColorStop(1, '#15803d'); c.fillStyle = g; }
     else if (b.active) { const g = c.createLinearGradient(0, b.y, 0, b.y + b.h); g.addColorStop(0, '#3b82f6'); g.addColorStop(1, XRC.acc2); c.fillStyle = g; }
     else c.fillStyle = hv && !dis ? XRC.btnH : XRC.btn;
+    if (b.color) c.fillStyle = b.color;
     c.fill(); c.lineWidth = hv && !dis ? 4 : 2; c.strokeStyle = hv && !dis ? (b.danger ? XRC.bad : '#7fb2ff') : b.active ? '#8ab8ff' : XRC.line; c.stroke();
     const fg = b.active || b.kind === 'ok' ? '#fff' : b.danger && hv ? '#ff8a8a' : XRC.txt;
     if (b.icon && !b.small) {
@@ -5447,22 +5495,22 @@ function xrDraw(){
   }
   // строка состояния
   xrRR(c, 24, 726, XR_PW - 48, 86, 20); c.fillStyle = '#0d1522'; c.fill();
-  const fresh = performance.now() - XR.noteT < 6000, txt = fresh ? XR.note : xrHint();
-  c.fillStyle = fresh ? '#ffd27a' : XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif';
+  const tip = XR.hoverBtn && XR_TIPS[XR.hoverBtn], fresh = !tip && performance.now() - XR.noteT < 6000, txt = tip || (fresh ? XR.note : xrHint());
+  c.fillStyle = fresh ? '#ffd27a' : tip ? '#9ec5ff' : XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif';
   xrWrap(c, txt, XR_PW - 100).slice(0, 2).forEach((ln, i) => c.fillText(ln, 44, 764 + i * 30));
   u.tex.needsUpdate = true;
 }
 function xrBuildUI(){
   const cv = document.createElement('canvas'); cv.width = XR_PW; cv.height = XR_PH;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
-  const pw = 0.27, panel = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * XR_PH / XR_PW),
+  const pw = 0.33, panel = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * XR_PH / XR_PW),
     new THREE.MeshBasicMaterial({ map:tex, transparent:true, side:THREE.DoubleSide, depthTest:false, depthWrite:false, toneMapped:false }));
   panel.renderOrder = 100;
   return { cv, ctx:cv.getContext('2d'), tex, panel, layout:[] };
 }
 function xrPanelSync(){
   const sig = [XR.tool, XR.prim, XR.lefty, faceOp ? faceOp.tool + faceOp.val + faceOp.delta.join(',') + XR.axis + '|' + faceOp.picks.length + (faceOp.item ? faceOp.item.name : '') : '-', XR.hoverBtn, XR.note, performance.now() - XR.noteT < 6000,
-    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
+    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
   if (sig !== XR.sig) { XR.sig = sig; xrDraw(); }
 }
 
@@ -5476,10 +5524,33 @@ function xrBuildHandle(){
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const lab = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, depthTest:false, transparent:true, toneMapped:false })); lab.renderOrder = 120;
   g.add(shaft, sph, lab);
-  return { g, sph, shaft, lab, cv, tex, text:'' };
+  const dcv = document.createElement('canvas'); dcv.width = 520; dcv.height = 96;
+  const dtex = new THREE.CanvasTexture(dcv); dtex.colorSpace = THREE.SRGBColorSpace;
+  const dim = new THREE.Sprite(new THREE.SpriteMaterial({ map:dtex, depthTest:false, transparent:true, toneMapped:false })); dim.renderOrder = 115; dim.visible = false;
+  return { g, sph, shaft, lab, cv, tex, text:'', dim, dcv, dtex, dtext:'', dT:0 };
 }
-const _up = new THREE.Vector3(0, 1, 0), _z = new THREE.Vector3(0, 0, 1);
+const _up = new THREE.Vector3(0, 1, 0), _z = new THREE.Vector3(0, 0, 1), _fwd = new THREE.Vector3(0, 0, -1);
 const xrHandlePos = o => o.tool === 'tweak' ? o.origin.clone().add(new THREE.Vector3(...o.delta)) : o.origin.clone().addScaledVector(o.n, o.val);
+function xrDimUpdate(){
+  const hd = xrHandle; if (!hd) return;
+  if (!selection.length || faceOp || XR.pad) { hd.dim.visible = false; return; }
+  const now = performance.now();
+  if (now - hd.dT > 120) {
+    hd.dT = now; const b = selBox();
+    if (b.isEmpty()) { hd.dim.visible = false; return; }
+    const sz = b.getSize(new THREE.Vector3()), ct = b.getCenter(new THREE.Vector3());
+    hd.dimPos = new THREE.Vector3(ct.x, ct.y, b.max.z);
+    const text = `${r2(sz.x)} × ${r2(sz.y)} × ${r2(sz.z)} мм`;
+    if (text !== hd.dtext) {
+      hd.dtext = text; const c = hd.dcv.getContext('2d'); c.clearRect(0, 0, 520, 96);
+      xrRR(c, 6, 6, 508, 84, 24); c.fillStyle = 'rgba(11,17,27,.9)'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#3b82f6'; c.stroke();
+      c.fillStyle = '#fff'; c.font = '700 40px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 260, 50); hd.dtex.needsUpdate = true;
+    }
+  }
+  if (!hd.dimPos) return;
+  const k = 1 / XR.scale; hd.dim.visible = true;
+  hd.dim.scale.set(0.15 * k, 0.15 * 96 / 520 * k, 1); hd.dim.position.copy(hd.dimPos).addScaledVector(_z, 0.05 * k);
+}
 function xrHandleUpdate(){
   const hd = xrHandle, o = faceOp; if (!hd) return;
   if (!o || !o.origin || !o.picks.length || !o.n) { hd.g.visible = false; return; }
@@ -5595,7 +5666,13 @@ const xrRotM = (c, A, ang) => new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)
 const xrSclM = (c, f) => new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(f, f, f)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
 async function xrPress(b){
   const id = b.id; sfx('click');
-  if (id === 'hand') { XR.lefty = !XR.lefty; return; }
+  if (id === 'page') { XR.page = XR.page === 'view' ? 'main' : 'view'; if (XR.page === 'main') XR.ruler = false; return; }
+  if (id.startsWith('col:')) return setColor(parseInt(id.slice(4), 10));
+  if (id.startsWith('v:')) return xrViewPress(id.slice(2));
+  if (id.startsWith('bg:')) return xrBgPress(id.slice(3));
+  if (id === 'geo') { XR.geo = !XR.geo; xrSaveSet(); return xrNote('Привязка к фигурам ' + (XR.geo ? 'включена' : 'выключена')); }
+  if (id === 'stab') { XR.stab = (XR.stab + 1) % 3; XR.sd = null; xrSaveSet(); return xrNote('Стабилизация луча: ' + ['выключена', 'средняя', 'сильная'][XR.stab]); }
+  if (id === 'hand') { XR.lefty = !XR.lefty; xrSaveSet(); return xrNote(XR.lefty ? 'Левая рука — указатель, правая — палитра' : 'Правая рука — указатель, левая — палитра'); }
   if (id === 'reset') { XR.rot = 0; XR.scale = 0.002; XR.pos.set(0, 0.85, -0.65); XR.g = null; xrRebase(); return xrNote('Вид сброшен'); }
   if (id.startsWith('k:')) return xrPadKey(id.slice(2));
   if (id.startsWith('ra:')) { XR.raxis = id.slice(3); return; }
@@ -5617,8 +5694,206 @@ async function xrPress(b){
   if (id.startsWith('v')) { if (faceOp) xrSetVal(faceOp.val + (+id.slice(1))); return; }
   xrSetTool(id);
 }
+/* ---- фон окружения: готовые, из сети (Poly Haven, CC0), своя панорама ---- */
+const XR_BGS = [['day', 'День', 0xc3ccd8], ['sunset', 'Закат', 0x4a3c4a], ['studio', 'Студия', 0xb9c0ca], ['night', 'Ночь', 0x1b2231], ['space', 'Космос', 0x0b0d14]];
+const xrBgCache = {};
+const xrBgName = () => XR.bg.kind === 'preset' ? XR_BGS[XR.bg.idx][1] : (XR.bg.name || (XR.bg.kind === 'web' ? 'сеть' : 'своя')).slice(0, 12);
+function xrBgCanvas(kind){
+  const W = 2048, H = 1024, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const grad = stops => { const g = c.createLinearGradient(0, 0, 0, H); stops.forEach(([t, col]) => g.addColorStop(t, col)); c.fillStyle = g; c.fillRect(0, 0, W, H); };
+  const glow = (x, y, r, col, a) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col.replace('A', a)); g.addColorStop(1, col.replace('A', 0)); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); };
+  const stars = (n, ymax) => { for (let i = 0; i < n; i++) { const x = rnd() * W, y = rnd() * H * ymax, r = rnd() * 1.4 + 0.3; c.fillStyle = `rgba(255,255,255,${0.35 + rnd() * 0.65})`; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } };
+  if (kind === 'day') grad([[0, '#3d6aa8'], [0.3, '#6f9ad0'], [0.5, '#d5dfeb'], [0.52, '#c3ccd8'], [1, '#4a525c']]);
+  else if (kind === 'sunset') { grad([[0, '#14214f'], [0.22, '#4b2a78'], [0.38, '#d9507a'], [0.49, '#ffb25a'], [0.52, '#3a2a38'], [1, '#15121a']]); glow(W * 0.25, H * 0.49, 260, 'rgba(255,225,150,A)', 0.95); c.fillStyle = '#fff3c4'; c.beginPath(); c.arc(W * 0.25, H * 0.49, 46, 0, 7); c.fill(); }
+  else if (kind === 'studio') { grad([[0, '#f2f4f8'], [0.45, '#d4d9e1'], [0.52, '#aeb6c1'], [1, '#6a727d']]); c.shadowColor = '#fff'; c.shadowBlur = 40; c.fillStyle = '#fff'; [[200, 180], [760, 150], [1320, 190], [1800, 160]].forEach(([x, y]) => { c.beginPath(); c.roundRect(x, y, 260, 140, 24); c.fill(); }); c.shadowBlur = 0; }
+  else if (kind === 'night') { grad([[0, '#040714'], [0.45, '#18274a'], [0.52, '#0b1020'], [1, '#05070d']]); stars(1300, 0.5); glow(W * 0.7, H * 0.2, 120, 'rgba(200,220,255,A)', 0.55); c.fillStyle = '#eef3ff'; c.beginPath(); c.arc(W * 0.7, H * 0.2, 34, 0, 7); c.fill(); }
+  else { c.fillStyle = '#02030a'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'lighter'; glow(600, 380, 520, 'rgba(110,50,190,A)', 0.4); glow(1500, 300, 460, 'rgba(30,90,230,A)', 0.35); glow(1100, 720, 420, 'rgba(210,60,140,A)', 0.28); glow(300, 760, 360, 'rgba(40,160,200,A)', 0.2); c.globalCompositeOperation = 'source-over'; stars(2600, 1); }
+  return cv;
+}
+function xrBgTexture(i){
+  const k = XR_BGS[i][0]; if (xrBgCache[k]) return xrBgCache[k];
+  const t = new THREE.CanvasTexture(xrBgCanvas(k)); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; return (xrBgCache[k] = t);
+}
+function xrBgApply(){
+  const e = xrEnv; if (!e || !e.skyM) return;
+  const custom = XR.bg.kind !== 'preset' && XR.bg.tex, tex = custom ? XR.bg.tex : xrBgTexture(XR.bg.idx);
+  const t = tex.clone ? tex : tex; t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1;   // сфера смотрится изнутри — без зеркала
+  const old = e.skyM.material; e.skyM.material = new THREE.MeshBasicMaterial({ map:tex, side:THREE.BackSide, depthWrite:false, fog:false, color:custom && tex.type !== THREE.UnsignedByteType ? 0x999999 : 0xffffff }); old.dispose();
+  e.floor.material.color.setHex(custom ? 0x646c78 : XR_BGS[XR.bg.idx][2]);
+  if (XR.bg.env) { XR.bg.env.dispose(); XR.bg.env = null; }
+  if (XR.bg.lit) { try { const pm = new THREE.PMREMGenerator(renderer); XR.bg.env = pm.fromEquirectangular(tex); pm.dispose(); scene.environment = XR.bg.env.texture; } catch (err) { scene.environment = null; xrNote('Свет от фона не включился: ' + err.message); } }
+  else scene.environment = null;
+}
+function xrBgClear(){ if (XR.bg.env) { XR.bg.env.dispose(); XR.bg.env = null; } scene.environment = null; }
+function xrBgSetTex(tex, kind, name){
+  if (XR.bg.tex && XR.bg.tex !== tex) XR.bg.tex.dispose();
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1; tex.needsUpdate = true;
+  Object.assign(XR.bg, { tex, kind, name }); xrBgApply();
+}
+async function xrBgLoadFile(file){
+  try {
+    const url = URL.createObjectURL(file); let tex;
+    if (/\.hdr$/i.test(file.name)) { const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'); tex = await new RGBELoader().loadAsync(url); }
+    else {
+      const img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('не картинка')); im.src = url; });
+      const sc = Math.min(1, 4096 / img.width), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      if (Math.abs(img.width / img.height - 2) > 0.15) xrNote('Это не панорама 2:1 — картинка будет растянута');
+    }
+    URL.revokeObjectURL(url); xrBgSetTex(tex, 'own', file.name.replace(/\.[^.]+$/, '')); xrNote('Фон: ' + file.name);
+  } catch (err) { xrNote('Не удалось открыть панораму: ' + (err.message || err)); }
+}
+function xrBgPickFile(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,.hdr'; inp.onchange = () => inp.files[0] && xrBgLoadFile(inp.files[0]); inp.click();
+}
+async function xrBgRandom(){
+  if (XR.bg.busy) return; XR.bg.busy = true; xrNote('Ищу панораму в интернете…');
+  const jf = async url => { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000); try { const r = await fetch(url, { signal:ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; } finally { clearTimeout(t); } };
+  try {
+    if (!XR.bg.ids) { const all = await (await jf('https://api.polyhaven.com/assets?t=hdris')).json(); XR.bg.ids = Object.entries(all).map(([id, v]) => [id, v.name || id]); }
+    const [id, nm] = XR.bg.ids[Math.floor(Math.random() * XR.bg.ids.length)];
+    const files = await (await jf('https://api.polyhaven.com/files/' + id)).json(), h = files.hdri || {};
+    const q = [XR.bg.q, '2k', '1k', '4k'].find(k => h[k] && h[k].hdr), url = q && h[q].hdr.url;
+    if (!url) throw new Error('нет файла нужного размера');
+    xrNote(`Скачиваю «${nm}» (${q.toUpperCase()})…`);
+    const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
+    const tex = await new RGBELoader().loadAsync(url);
+    xrBgSetTex(tex, 'web', nm); xrNote(`Фон: ${nm} · Poly Haven, CC0`);
+  } catch (err) { xrNote('Не получилось загрузить из сети: ' + (err.message || err)); }
+  finally { XR.bg.busy = false; }
+}
+function xrBgPress(id){
+  if (id === 'next') { XR.bg.idx = (XR.bg.idx + 1) % XR_BGS.length; XR.bg.kind = 'preset'; xrBgApply(); xrSaveSet(); return xrNote('Фон: ' + XR_BGS[XR.bg.idx][1]); }
+  if (id === 'rnd') return xrBgRandom();
+  if (id === 'own') { xrNote('Откроется выбор файла — возможно, браузер выйдет из VR. Надёжнее выбрать панораму заранее в окне «VR»'); return xrBgPickFile(); }
+  if (id === 'lit') { XR.bg.lit = !XR.bg.lit; xrBgApply(); xrSaveSet(); return xrNote(XR.bg.lit ? 'Свет от фона включён' : 'Свет от фона выключен'); }
+  if (id === 'q') { XR.bg.q = XR.bg.q === '1k' ? '2k' : XR.bg.q === '2k' ? '4k' : '1k'; xrSaveSet(); return xrNote('Следующая панорама из сети: ' + XR.bg.q.toUpperCase()); }
+}
+
+/* ---- страница «Вид» ---- */
+const xrXrayed = new WeakSet();
+let xrShadowPlane = null;
+function xrShadowSet(on){
+  renderer.shadowMap.enabled = on; renderer.shadowMap.type = THREE.PCFSoftShadowMap; sun.castShadow = on;
+  if (on) {
+    const h = plateSize * 0.9, sc = sun.shadow.camera; sc.left = -h; sc.right = h; sc.top = h; sc.bottom = -h; sc.near = 10; sc.far = 1600; sc.updateProjectionMatrix();
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006;
+    if (!xrShadowPlane) { xrShadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(plateSize * 3, plateSize * 3), new THREE.ShadowMaterial({ opacity:.3 })); xrShadowPlane.position.z = 0.06; xrShadowPlane.receiveShadow = true; xrShadowPlane.renderOrder = 2; }
+    if (!xrShadowPlane.parent) scene.add(xrShadowPlane);
+  } else if (xrShadowPlane && xrShadowPlane.parent) xrShadowPlane.removeFromParent();
+  scene.traverse(o => { const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => x.needsUpdate = true); });
+}
+function xrViewApply(){
+  const act = !!(renderer.xr.isPresenting), wire = act && XR.wire, xr = act && XR.xray, sh = act && XR.shade;
+  if (renderer.shadowMap.enabled !== sh) xrShadowSet(sh);
+  for (const it of objects.children) for (const m of meshesOf(it)) {
+    if (m.userData.type === 'sketch') continue;
+    if (m.material.wireframe !== wire) m.material.wireframe = wire;
+    if (xr) { if (!xrXrayed.has(m) || m.material.opacity > 0.31) { xrXrayed.add(m); m.material.transparent = true; m.material.opacity = 0.3; m.material.depthWrite = false; m.material.needsUpdate = true; } }
+    else if (xrXrayed.has(m)) { xrXrayed.delete(m); applyLook(m); m.material.needsUpdate = true; }
+    m.castShadow = sh; m.receiveShadow = sh;
+  }
+}
+function xrFit(){
+  const items = visibleItems(); let b;
+  if (items.length) b = selBox(items); else b = new THREE.Box3(new THREE.Vector3(-plateSize / 2, -plateSize / 2, 0), new THREE.Vector3(plateSize / 2, plateSize / 2, plateSize / 4));
+  const sz = b.getSize(new THREE.Vector3()), ct = b.getCenter(new THREE.Vector3()), D = Math.max(sz.x, sz.y, sz.z, 5);
+  XR.scale = Math.min(0.02, Math.max(0.0005, 0.5 / D));
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, XR.rot, 'XYZ'));
+  XR.pos.set(0, 1.0, -0.6).sub(ct.multiplyScalar(XR.scale).applyQuaternion(q));
+  XR.g = null; xrRebase();
+}
+function xrRulerPoint(p){
+  const r = XR.rl = XR.rl || { pts:[], built:false };
+  if (r.pts.length >= 2) r.pts = [];
+  r.pts.push(p.clone()); r.txt = '';
+}
+function xrRulerUpdate(){
+  const r = XR.rl; if (!r) return;
+  if (!r.built) {
+    r.line = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), new THREE.MeshBasicMaterial({ color:0xffd23f, depthTest:false }));
+    r.sa = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshBasicMaterial({ color:0xffd23f, depthTest:false }));
+    r.sb = r.sa.clone(); r.cv = document.createElement('canvas'); r.cv.width = 640; r.cv.height = 96; r.tex = new THREE.CanvasTexture(r.cv);
+    r.spr = new THREE.Sprite(new THREE.SpriteMaterial({ map:r.tex, depthTest:false, transparent:true }));
+    [r.line, r.sa, r.sb, r.spr].forEach(m => { m.renderOrder = 110; m.frustumCulled = false; scene.add(m); }); r.built = true;
+  }
+  const show = XR.ruler || r.pts.length > 0, n = r.pts.length, k = 1 / XR.scale;
+  r.sa.visible = show && n >= 1; r.sb.visible = show && n >= 2; r.line.visible = show && n >= 2; r.spr.visible = show && n >= 2;
+  if (r.sa.visible) { r.sa.position.copy(r.pts[0]); r.sa.scale.setScalar(0.006 * k); }
+  if (n >= 2) {
+    const a = r.pts[0], b = r.pts[1], d = b.clone().sub(a), len = d.length();
+    r.sb.position.copy(b); r.sb.scale.setScalar(0.006 * k);
+    r.line.position.copy(a).addScaledVector(d, 0.5); if (len > 1e-6) r.line.quaternion.setFromUnitVectors(_up, d.clone().normalize()); r.line.scale.set(0.0015 * k, Math.max(len, 1e-6), 0.0015 * k);
+    const t = `${r2(len)} мм  (x ${r2(Math.abs(d.x))} · y ${r2(Math.abs(d.y))} · z ${r2(Math.abs(d.z))})`;
+    if (t !== r.txt) {
+      r.txt = t; const c = r.cv.getContext('2d'); c.clearRect(0, 0, 640, 96); xrRR(c, 6, 6, 628, 84, 24); c.fillStyle = 'rgba(11,17,27,.92)'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#ffd23f'; c.stroke();
+      c.fillStyle = '#fff'; c.font = '700 36px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 320, 50); r.tex.needsUpdate = true;
+    }
+    r.spr.position.copy(a).addScaledVector(d, 0.5).addScaledVector(_z, 0.05 * k); r.spr.scale.set(0.22 * k, 0.22 * 96 / 640 * k, 1);
+  }
+}
+function xrRulerClear(){
+  const r = XR.rl; if (!r) return;
+  if (r.built) { [r.line, r.sa, r.sb, r.spr].forEach(m => { m.removeFromParent(); m.geometry && m.geometry.dispose(); m.material.dispose(); }); r.tex.dispose(); }
+  XR.rl = null;
+}
+function xrVigBuild(){
+  if (XR.vm) return;
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.32, 48), new THREE.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, uniforms:{ uA:{ value:0 } },
+    vertexShader:'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader:'uniform float uA; varying vec2 vP; void main(){ float r = length(vP); gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.075, 0.2, r) * uA); }' }));
+  m.position.z = -0.1; m.renderOrder = 500; m.frustumCulled = false; m.visible = false; persp.add(m); XR.vm = m;
+}
+function xrVigUpdate(){
+  xrVigBuild(); const now = performance.now();
+  const sg = XR.pos.x + XR.pos.y * 3 + XR.pos.z * 7 + XR.rot * 11 + XR.scale * 1000;
+  if (Math.abs(sg - XR.mvSig) > 1e-5) XR.mvT = now; XR.mvSig = sg;
+  const tgt = XR.vig && now - XR.mvT < 250 ? 0.85 : 0; XR.vigA += (tgt - XR.vigA) * 0.18;
+  XR.vm.visible = XR.vigA > 0.01; XR.vm.material.uniforms.uA.value = XR.vigA;
+}
+async function xrViewPress(id){
+  if (id === 'wire') { XR.wire = !XR.wire; xrViewApply(); return xrNote(XR.wire ? 'Каркас включён' : 'Каркас выключен'); }
+  if (id === 'xray') { XR.xray = !XR.xray; xrViewApply(); return xrNote(XR.xray ? 'Рентген включён' : 'Рентген выключен'); }
+  if (id === 'shade') { XR.shade = !XR.shade; xrViewApply(); return xrNote(XR.shade ? 'Тени включены' : 'Тени выключены'); }
+  if (id === 'fit') { xrFit(); return xrNote('Стол подогнан под все фигуры'); }
+  if (id === 'ruler') { XR.ruler = !XR.ruler; if (!XR.ruler) xrRulerClear(); return xrNote(XR.ruler ? 'Линейка: курок на двух точках' : 'Линейка выключена'); }
+  if (id === 'vig') { XR.vig = !XR.vig; xrSaveSet(); return xrNote(XR.vig ? 'Виньетка включена' : 'Виньетка выключена'); }
+  if (id === 'prev' || id === 'next') {
+    const L = visibleItems(); if (!L.length) return xrNote('На столе пусто');
+    let i = selection.length ? L.indexOf(selection[0]) : -1; i = id === 'next' ? (i + 1) % L.length : (i <= 0 ? L.length - 1 : i - 1);
+    setSelection([L[i]]); return xrNote('Выбрано: ' + L[i].name);
+  }
+  if (id === 'all') { selectAll(); return xrNote('Выбрано всё'); }
+  if (id === 'clear') { setSelection([]); return; }
+  if (id === 'save') {
+    try {
+      const name = safeName(projectName === 'Без названия' ? 'проект' : projectName), seq = changeSeq;
+      const saved = await download(name + '.m3d', JSON.stringify(projectData()), 'application/json');
+      if (saved) { savedSeq = seq; updateTitle(); xrNote('Проект сохранён: ' + saved); }
+    } catch (e) { xrNote('Не удалось сохранить: ' + (e && e.message || e)); }
+    return;
+  }
+  if (id === 'stl') {
+    try {
+      const all = printable(visibleItems()), sel = printable(selection);
+      if (!all.length) return xrNote('На столе нет объектов для печати');
+      const items = sel.length && sel.length < all.length ? sel : all, tris = worldTris(items);
+      const saved = await download(safeName(projectName === 'Без названия' ? 'model' : projectName) + '.stl', STLIO.write(tris), 'model/stl');
+      if (saved) xrNote(`STL сохранён: ${saved} (${(tris.length / 9).toLocaleString('ru')} треуг., ${items === all ? 'все фигуры' : 'выбранные'})`);
+    } catch (e) { xrNote('Не удалось сохранить STL: ' + (e && e.message || e)); }
+  }
+}
 function xrDown(){
-  XR.trig = true; const h = XR.hit; if (!h) return;
+  XR.trig = true;
+  // щипок пальцами сдвигает луч прямо перед нажатием — берём цель, на которую смотрели чуть раньше
+  const pi = xrRay.indexOf(xrPointer()), lag = XR.stab ? (pi >= 0 && xrIsHand(pi) ? 130 : 40) : 0;
+  if (lag && XR.hist.length) {
+    const t = performance.now() - lag; let snap = XR.hist[0];
+    for (const e of XR.hist) if (e.t <= t) snap = e;
+    XR.hit = snap.hit; XR.o = snap.o; XR.d = snap.d; vrRay.set(snap.o, snap.d);
+  }
+  const h = XR.hit; if (!h) return;
   if (h.kind === 'panel') { if (h.btn && !h.btn.disabled) { xrPulse(xrPointer(), 0.4, 30); xrPress(h.btn); } return; }
   if (h.kind === 'handle') {
     const o = faceOp;
@@ -5632,6 +5907,10 @@ function xrDown(){
     const t0 = xrLineParam(XR.o, XR.d, o.origin, o.n);
     if (t0 !== null) { XR.drag = { kind:'val', t0, v0:o.val }; xrPulse(xrPointer(), 0.3, 20); }
     return;
+  }
+  if (XR.ruler && !faceOp) {
+    const p = h.kind === 'scene' ? h.h.point.clone() : h.kind === 'ground' ? h.p.clone() : null;
+    if (p) { xrRulerPoint(p); xrPulse(xrPointer(), 0.3, 20); } return;
   }
   const tool = XR.tool, sh = h.kind === 'scene' ? h.h : null;
   if (faceOp || FACE_TOOLS[tool]) {
@@ -5661,16 +5940,32 @@ function xrDown(){
     return;
   }
   const p0 = h.h.point.clone(), list = selection.map(o => ({ item:o, pos0:o.position.clone() }));
-  if (tool === 'move') XR.drag = { kind:'move', list, p0, moved:false };
-  else if (tool === 'lift') { const t0 = xrLineParam(XR.o, XR.d, p0, _z); if (t0 !== null) XR.drag = { kind:'lift', list, p0, t0, moved:false }; }
+  if (tool === 'move') { XR.drag = { kind:'move', list, p0, moved:false }; xrDragPrep(XR.drag); }
+  else if (tool === 'lift') { const t0 = xrLineParam(XR.o, XR.d, p0, _z); if (t0 !== null) { XR.drag = { kind:'lift', list, p0, t0, moved:false }; xrDragPrep(XR.drag); } }
 }
 function xrUp(){
   XR.trig = false; const d = XR.drag; XR.drag = null;
   XR.live = '';
   if (d && (d.kind === 'move' || d.kind === 'lift' || d.kind === 'rot' || d.kind === 'scl') && d.moved) { sfxHint = 'drop'; syncSel(); commit(); updateInfo(); }
 }
+/* Привязка к фигурам: по каждой оси край или центр двигаемого набора прилипает к краю или центру соседней фигуры (и к нулям стола), если ближе ~1,5 см вашего масштаба. */
+function xrAlign(axis, mv, others, thr){
+  let best = null;
+  for (const b of others) for (const k of [0, 1, 2]) {
+    const tv = k === 0 ? b.min[axis] : k === 2 ? b.max[axis] : (b.min[axis] + b.max[axis]) / 2;
+    for (const m of mv) { const diff = tv - m; if (Math.abs(diff) < thr && (!best || Math.abs(diff) < Math.abs(best.diff))) best = { diff, value:tv, box:b, axis }; }
+  }
+  return best;
+}
+const xrTriple = (b, axis, off) => [b.min[axis] + off, (b.min[axis] + b.max[axis]) / 2 + off, b.max[axis] + off];
+function xrDragPrep(d){
+  const sel = new Set(selection), others = visibleItems().filter(o => !sel.has(o)).map(worldBox);
+  others.push(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0)));
+  d.others = others; d.box0 = selBox(); d.cur = [0, 0, 0]; d.guides = []; d.gsig = '';
+}
 function xrDragStep(){
   const d = XR.drag; if (!d || !XR.trig) return;
+  const thr = 0.015 / XR.scale;
   if (d.kind === 'rot' || d.kind === 'scl') {
     const P = new THREE.Vector3(); if (!vrRay.ray.intersectPlane(d.pl, P)) return;
     const v = P.sub(d.c); let M, txt;
@@ -5704,11 +5999,20 @@ function xrDragStep(){
   } else if (d.kind === 'move') {
     const p = new THREE.Vector3(), pl = new THREE.Plane(_z, -d.p0.z);
     if (!vrRay.ray.intersectPlane(pl, p)) return;
-    const dx = xrSn(p.x - d.p0.x, SET.linSnap), dy = xrSn(p.y - d.p0.y, SET.linSnap);
+    let dx = xrSn(p.x - d.p0.x, SET.linSnap), dy = xrSn(p.y - d.p0.y, SET.linSnap);
+    d.guides = [];
+    if (XR.geo && d.others) {
+      const gx = xrAlign('x', xrTriple(d.box0, 'x', dx), d.others, thr), gy = xrAlign('y', xrTriple(d.box0, 'y', dy), d.others, thr);
+      if (gx) { dx += gx.diff; d.guides.push(gx); } if (gy) { dy += gy.diff; d.guides.push(gy); }
+    }
+    d.cur = [dx, dy, 0];
     for (const e of d.list) if (e.item.position.x !== e.pos0.x + dx || e.item.position.y !== e.pos0.y + dy) { e.item.position.x = e.pos0.x + dx; e.item.position.y = e.pos0.y + dy; d.moved = true; }
   } else if (d.kind === 'lift') {
     const t = xrLineParam(XR.o, XR.d, d.p0, _z); if (t === null) return;
-    const dz = xrSn(t - d.t0, SET.linSnap);
+    let dz = xrSn(t - d.t0, SET.linSnap);
+    d.guides = [];
+    if (XR.geo && d.others) { const gz = xrAlign('z', xrTriple(d.box0, 'z', dz), d.others, thr); if (gz) { dz += gz.diff; d.guides.push(gz); } }
+    d.cur = [0, 0, dz];
     for (const e of d.list) if (e.item.position.z !== e.pos0.z + dz) { e.item.position.z = e.pos0.z + dz; d.moved = true; }
   }
 }
@@ -5718,16 +6022,27 @@ function xrInteract(){
   xrApplyRig(); xrRig.updateMatrixWorld(true);
   const ptr = xrPointer(), pal = xrPalette(), panel = xrUI.panel;
   const want = pal || xrRig;
-  if (panel.parent !== want) {
+  if (!XR.pinned && panel.parent !== want) {
     want.add(panel);
-    if (want === xrRig) panel.position.set(-0.32, 1.1, -0.5), panel.rotation.set(-0.3, 0.55, 0);
-    else panel.position.set(0, 0.13, -0.03), panel.rotation.set(-1.0, 0, 0);
+    if (want === xrRig) panel.position.set(-0.36, 1.1, -0.5), panel.rotation.set(-0.3, 0.55, 0);
+    else panel.position.set(0, 0.16, -0.03), panel.rotation.set(-1.0, 0, 0);
     xrRig.updateMatrixWorld(true);
   }
-  xrRay.forEach((c, i) => { c.userData.beam.visible = c.userData.tip.visible = c === ptr; const mdl = xrModels && xrModels[i]; c.userData.body.visible = !(mdl && mdl.children[0] && mdl.children[0].children.length); });
+  if (panel.scale.x !== XR.palScale) panel.scale.setScalar(XR.palScale);
+  xrRay.forEach((c, i) => { c.userData.beam.visible = c.userData.tip.visible = c === ptr; const mdl = xrModels && xrModels[i], hand = xrIsHand(i); c.userData.body.visible = !hand && !(mdl && mdl.children[0] && mdl.children[0].children.length); c.userData.dot.visible = !hand; });
   XR.hit = { kind:'none' };
   if (!ptr) { XR.hoverBtn = null; return; }
-  const o = new THREE.Vector3().setFromMatrixPosition(ptr.matrixWorld), d = new THREE.Vector3(0, 0, -1).transformDirection(ptr.matrixWorld);
+  const o = new THREE.Vector3().setFromMatrixPosition(ptr.matrixWorld), rawD = new THREE.Vector3(0, 0, -1).transformDirection(ptr.matrixWorld);
+  // Стабилизация направления луча: фильтр «One Euro» — при медленных движениях гасит дрожь, при быстрых почти не отстаёт
+  const nowT = performance.now(), dtF = Math.min(0.1, Math.max(0.004, (nowT - (XR.lastT || nowT - 14)) / 1000)); XR.lastT = nowT;
+  const pidx = xrRay.indexOf(ptr), isHandPtr = xrIsHand(pidx);
+  let d = rawD.clone();
+  if (XR.stab > 0 && XR.sd && XR.lastPtr === ptr) {
+    const speed = XR.prevRaw ? Math.acos(Math.min(1, Math.max(-1, XR.prevRaw.dot(rawD)))) / dtF : 0;
+    const fcMin = (isHandPtr ? [0, 1.2, 0.55] : [0, 3.0, 1.4])[XR.stab], cutoff = fcMin + 4 * speed, alpha = 1 / (1 + 1 / (2 * Math.PI * cutoff * dtF));
+    XR.sd.lerp(rawD, alpha).normalize(); d = XR.sd.clone();
+  } else XR.sd = rawD.clone();
+  XR.prevRaw = rawD; XR.lastPtr = ptr;
   XR.o = o; XR.d = d; vrRay.set(o, d);
   const sh = vrRay.intersectObjects(visibleItems(), true).find(h => h.face) || null;
   const ph = panel.parent !== ptr ? vrRay.intersectObject(panel, false)[0] : null;
@@ -5746,6 +6061,7 @@ function xrInteract(){
   else if (sh) { hit = { kind:'scene', h:sh }; dist = sh.distance; }
   else if (XR.tool === 'add') { const p = new THREE.Vector3(); if (vrRay.ray.intersectPlane(groundPlane, p) && p.distanceTo(o) < 4 / XR.scale) { hit = { kind:'ground', p }; dist = p.distanceTo(o); } }
   XR.hit = hit;
+  XR.hist.push({ t:nowT, hit, o:o.clone(), d:d.clone() }); while (XR.hist.length > 1 && nowT - XR.hist[0].t > 500) XR.hist.shift();
   const hb = hit.kind === 'panel' && hit.btn && !hit.btn.disabled ? hit.btn.id : null;
   if (hb !== XR.hoverBtn) { XR.hoverBtn = hb; if (hb) xrPulse(ptr, 0.12, 10); }
   // подсветка фигуры под лучом и граней/рёбер
@@ -5759,10 +6075,52 @@ function xrInteract(){
   }
   // луч
   const len = Math.min(dist * XR.scale, 3), beam = ptr.userData.beam, tip = ptr.userData.tip;
-  beam.scale.z = Math.max(0.02, len); tip.position.z = -Math.max(0.02, len);
+  const L2 = Math.max(0.02, len), ld = d.clone().transformDirection(new THREE.Matrix4().copy(ptr.matrixWorld).invert());
+  beam.scale.z = L2; beam.quaternion.setFromUnitVectors(_fwd, ld); tip.position.copy(ld).multiplyScalar(L2);
   const col = hit.kind === 'panel' ? (hit.btn && !hit.btn.disabled ? 0xffffff : 0x9db4d3) : hit.kind === 'handle' ? 0xffa21f : hit.kind === 'scene' || hit.kind === 'ground' ? 0xffb02e : 0x4fa3ff;
   beam.material.color.set(col);
   xrDragStep();
+}
+/* Руки без контроллеров: рисуем суставы шариками (без интернета и без доп. модулей), щипок указательным = курок (его даёт сам WebXR как select),
+   щипок средним пальцем = захват стола. Подсвечиваем пальцы, которые сомкнуты. */
+let xrJoint = null;
+function xrHandsUpdate(){
+  if (!xrJoint) xrJoint = { geo:new THREE.SphereGeometry(1, 8, 6), n:new THREE.MeshBasicMaterial({ color:0xe6f0ff, transparent:true, opacity:.85, depthTest:false }), p:new THREE.MeshBasicMaterial({ color:0xffa21f, depthTest:false }) };
+  for (let i = 0; i < 2; i++) {
+    const hd = xrHands[i], isH = xrIsHand(i), J = n => hd.joints && hd.joints[n];
+    for (const name in hd.joints) {
+      const j = hd.joints[name]; if (!j.userData.vis) { const m = new THREE.Mesh(xrJoint.geo, xrJoint.n); m.renderOrder = 80; m.scale.setScalar(/tip$/.test(name) ? 0.0085 : 0.0065); j.add(m); j.userData.vis = m; }
+    }
+    const th = J('thumb-tip'), ix = J('index-finger-tip'), mi = J('middle-finger-tip');
+    let pinch = false, grab = false;
+    if (isH && th && ix && mi && th.visible) {
+      const dI = th.position.distanceTo(ix.position), dM = th.position.distanceTo(mi.position);
+      pinch = dI < 0.03; grab = dM < (XR.sq[i] ? 0.036 : 0.026) && dM < dI;
+    }
+    if (isH) { if (grab !== XR.sq[i]) { XR.sq[i] = grab; XR.hsq = XR.hsq || []; XR.hsq[i] = true; xrRebase(); } }
+    else if (XR.hsq && XR.hsq[i]) { XR.hsq[i] = false; XR.sq[i] = false; xrRebase(); }
+    for (const [n, on] of [['thumb-tip', pinch || grab], ['index-finger-tip', pinch], ['middle-finger-tip', grab]]) { const j = J(n); if (j && j.userData.vis) j.userData.vis.material = on ? xrJoint.p : xrJoint.n; }
+  }
+}
+const XR_GCOL = { x:0xff6b6b, y:0x4ade80, z:0x5aa2ff };
+function xrGuideUpdate(){
+  const hd = xrHandle; if (!hd) return;
+  if (!hd.guideMs) hd.guideMs = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), new THREE.MeshBasicMaterial({ color:0xffffff, depthTest:false, transparent:true, opacity:.95 })); m.renderOrder = 105; m.visible = false; scene.add(m); return m; });
+  const d = XR.drag, gs = d && d.guides && XR.trig ? d.guides : [], k = 1 / XR.scale;
+  hd.guideMs.forEach((m, i) => {
+    const g = gs[i]; if (!g) { m.visible = false; return; }
+    const mv = d.box0.clone().translate(new THREE.Vector3(...d.cur)), U = mv.clone().union(g.box), c = U.getCenter(new THREE.Vector3()), a = g.axis;
+    let p0, p1;
+    if (a === 'x') { p0 = new THREE.Vector3(g.value, U.min.y, U.max.z); p1 = new THREE.Vector3(g.value, U.max.y, U.max.z); }
+    else if (a === 'y') { p0 = new THREE.Vector3(U.min.x, g.value, U.max.z); p1 = new THREE.Vector3(U.max.x, g.value, U.max.z); }
+    else { p0 = new THREE.Vector3(U.min.x, c.y, g.value); p1 = new THREE.Vector3(U.max.x, c.y, g.value); }
+    const dir = p1.clone().sub(p0), len = Math.max(dir.length(), 0.02 * k);
+    if (dir.length()) dir.normalize(); else dir.copy(_up);
+    m.visible = true; m.material.color.set(XR_GCOL[a]); m.position.copy(p0).addScaledVector(dir, len / 2);
+    m.quaternion.setFromUnitVectors(_up, dir); m.scale.set(0.0018 * k, len, 0.0018 * k);
+  });
+  const sig = gs.map(g => g.axis + g.value.toFixed(2)).join('|');
+  if (d && sig !== d.gsig) { if (sig && sig.length > (d.gsig || '').length) xrPulse(xrPointer(), 0.18, 14); d.gsig = sig; }
 }
 function xrLoop(){
   const ses = renderer.xr.getSession(), dt = 1 / 72;
@@ -5773,16 +6131,23 @@ function xrLoop(){
     if (ba && !XR.btn[src.handedness + 'a']) { XR.rot = 0; XR.scale = 0.002; XR.pos.set(0, 0.85, -0.65); XR.g = null; xrRebase(); xrNote('Вид сброшен'); }
     if (bb && !XR.btn[src.handedness + 'b']) { if (faceOp) { cancelFaceOp(false); xrNote('Операция отменена'); } else setSelection([]); }
     XR.btn[src.handedness + 'a'] = !!ba; XR.btn[src.handedness + 'b'] = !!bb;
+    const isPal = src.handedness !== (XR.lefty ? 'left' : 'right');          // рука с палитрой
+    const sc = gp.buttons[3] && gp.buttons[3].pressed;
+    if (isPal && sc && !XR.btn[src.handedness + 's']) xrTogglePin();
+    XR.btn[src.handedness + 's'] = !!sc;
     const a = gp.axes; if (!a || a.length < 4) continue;
     const x = Math.abs(a[2]) > 0.15 ? a[2] : 0, y = Math.abs(a[3]) > 0.15 ? a[3] : 0;
-    if (src.handedness === 'left') XR.pos.y = THREE.MathUtils.clamp(XR.pos.y - y * dt * 0.6, 0.1, 3);
-    else { XR.rot -= x * dt * 1.8; XR.scale = THREE.MathUtils.clamp(XR.scale * (1 - y * dt * 1.2), 0.0004, 0.02); }
+    if (isPal) {
+      XR.pos.y = THREE.MathUtils.clamp(XR.pos.y - y * dt * 0.6, 0.1, 3);                       // ↑ ↓ — высота стола
+      if (x) { XR.palScale = THREE.MathUtils.clamp(XR.palScale * (1 + x * dt * 1.2), 0.6, 1.8); xrSaveSet(); }   // ← → — размер палитры
+    } else { XR.rot -= x * dt * 1.8; XR.scale = THREE.MathUtils.clamp(XR.scale * (1 - y * dt * 1.2), 0.0004, 0.02); }
   }
+  try { xrHandsUpdate(); } catch (_) {}
   xrGrabStep();
   XR.pos.y = THREE.MathUtils.clamp(XR.pos.y, 0.1, 3);
   tc.visible = false;                                       // манипулятор программы в VR не нужен
   xrNoCull();
-  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrPanelSync(); }
+  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrRulerUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); }
   catch (err) { if (!XR.warned) { XR.warned = true; console.error(err); xrNote('Ошибка в VR: ' + (err.message || err)); } xrApplyRig(); xrRig.updateMatrixWorld(true); }
   renderer.render(scene, persp);
 }
@@ -5795,15 +6160,19 @@ let xrSave = null, xrModels = null, xrVRBtn = null;
 const xrCulled = new Map();
 function xrNoCull(){ scene.traverse(o => { if (o.frustumCulled !== false) { if (!xrCulled.has(o)) xrCulled.set(o, o.frustumCulled); o.frustumCulled = false; } }); }
 function xrOnStart(){
+  XR.pinned = false; XR.sd = null; XR.hist = []; XR.lastT = 0; XR.prevRaw = null; XR.lastPtr = null; XR.page = 'main'; XR.ruler = false;
   xrSave = { prevTc:tc.visible, bg:scene.background, cam:{ p:persp.position.clone(), q:persp.quaternion.clone(), s:persp.scale.clone(), near:persp.near, far:persp.far, zoom:persp.zoom } };
   XR.rot = 0; XR.scale = 0.002; XR.pos.set(0, 0.85, -0.65); XR.sq = [false, false]; XR.g = null; XR.tool = 'select'; XR.drag = null; XR.trig = false; XR.warned = false; XR.sig = ''; XR.hit = { kind:'none' }; XR.pad = null; XR.live = '';
   persp.near = 0.02; persp.far = 60; persp.updateProjectionMatrix();
-  scene.background = new THREE.Color(0xd5dfeb); tc.visible = false; tc.enabled = false;
+  const ses0 = renderer.xr.getSession && renderer.xr.getSession(); XR.mr = !!(ses0 && ses0.environmentBlendMode && ses0.environmentBlendMode !== 'opaque');
+  xrSave.clearA = renderer.getClearAlpha();
+  scene.background = XR.mr ? null : new THREE.Color(0xd5dfeb); if (XR.mr) renderer.setClearAlpha(0); tc.visible = false; tc.enabled = false;
   cancelModes(); setSelection([]);
   xrApplyRig(); scene.add(xrRig); xrRig.add(persp);
-  xrEnv = xrBuildEnv(); xrUI = xrBuildUI(); xrHandle = xrBuildHandle(); scene.add(xrHandle.g);
+  xrEnv = xrBuildEnv(); if (XR.mr) { xrEnv.skyM.visible = xrEnv.floor.visible = xrEnv.grid.visible = false; } else try { xrBgApply(); } catch (err) { console.warn('фон', err); } xrUI = xrBuildUI(); xrHandle = xrBuildHandle(); scene.add(xrHandle.g, xrHandle.dim);
+  xrHands.forEach(h => xrRig.add(h));
   xrAddModels();
-  xrNote('Добро пожаловать! Палитра — над левым контроллером, лучом управляет правый');
+  xrNote(XR.mr ? 'Смешанная реальность: стол с фигурами в вашей комнате. Грип — взять и поставить куда нужно' : 'Добро пожаловать! Палитра — над левым контроллером, лучом управляет правый');
   renderer.setAnimationLoop(xrLoop);
 }
 function xrOnEnd(){
@@ -5812,13 +6181,16 @@ function xrOnEnd(){
   XR.drag = null; XR.trig = false; XR.sq = [false, false]; XR.g = null; XR.pad = null;
   const old = hovered; hovered = null; if (old) paint(old);
   if (xrModels) xrModels.forEach(g => g.removeFromParent());
+  xrHands.forEach(h => { h.removeFromParent(); for (const n in h.joints) { const j = h.joints[n]; if (j.userData.vis) { j.remove(j.userData.vis); delete j.userData.vis; } } });
+  XR.hsq = [false, false];
   xrRay.forEach(r => { r.removeFromParent(); r.children.forEach(ch => { ch.geometry && ch.geometry.dispose(); ch.material && ch.material.dispose(); }); r.clear(); delete r.userData.beam; delete r.userData.tip; delete r.userData.body; });
   if (xrUI) { xrUI.panel.removeFromParent(); disposeTree(xrUI.panel); xrUI = null; }
-  if (xrHandle) { scene.remove(xrHandle.g); disposeTree(xrHandle.g); xrHandle = null; }
-  if (xrEnv) { xrRig.remove(xrEnv.g); disposeTree(xrEnv.g); xrEnv = null; }
+  if (xrHandle) { (xrHandle.guideMs || []).forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); scene.remove(xrHandle.g, xrHandle.dim); disposeTree(xrHandle.g); disposeTree(xrHandle.dim); xrHandle = null; }
+  xrBgClear(); if (xrEnv) { xrRig.remove(xrEnv.g); disposeTree(xrEnv.g); xrEnv = null; }
+  xrViewApply(); xrRulerClear(); if (XR.vm) { XR.vm.removeFromParent(); XR.vm.geometry.dispose(); XR.vm.material.dispose(); XR.vm = null; }
   persp.removeFromParent(); scene.remove(xrRig);
-  const sv = xrSave; xrSave = null;
-  if (sv) {
+  const sv = xrSave; xrSave = null; XR.mr = false;
+  if (sv) { if (sv.clearA !== undefined) renderer.setClearAlpha(sv.clearA);
     persp.position.copy(sv.cam.p); persp.quaternion.copy(sv.cam.q); persp.scale.copy(sv.cam.s); persp.zoom = sv.cam.zoom; persp.updateMatrix();
     scene.background = sv.bg; tc.visible = sv.prevTc; persp.near = sv.cam.near; persp.far = sv.cam.far; persp.updateProjectionMatrix();
   }
@@ -5865,9 +6237,9 @@ function xrGuard(){
     catch (e) { fail('setSession', e); try { await ses.end(); } catch (_) {} throw e; }
   };
 }
-function xrStart(){                          // запасной вход, если кнопка VRButton не загрузилась
+function xrStart(mode = 'immersive-vr'){     // запасной вход, если кнопка VRButton не загрузилась; 'immersive-ar' — смешанная реальность (прозрачный фон)
   xrGuard();
-  return navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor', 'bounded-floor', 'hand-tracking', 'layers'] })
+  return navigator.xr.requestSession(mode, { optionalFeatures:['local-floor', 'bounded-floor', 'hand-tracking', 'layers'] })
     .then(ses => { XR.session = ses; return renderer.xr.setSession(ses); });
 }
 async function vrDialog(){
@@ -5875,6 +6247,7 @@ async function vrDialog(){
   const secure = window.isSecureContext, has = !!navigator.xr;
   let vr = false;
   if (has) { try { vr = await navigator.xr.isSessionSupported('immersive-vr'); } catch (_) {} }
+  let ar = false; if (has) { try { ar = await navigator.xr.isSessionSupported('immersive-ar'); } catch (_) {} }
   const vrBtn = await xrVRButton();
   const status = vr ? '<b style="color:#2e9a42">Очки найдены — можно входить в VR.</b>'
     : !has ? 'Этот браузер не поддерживает WebXR. Откройте программу в «Браузере Meta Quest» (или в Chrome/Edge с подключёнными очками).'
@@ -5882,6 +6255,7 @@ async function vrDialog(){
     : 'Очки или режим VR сейчас недоступны. Подключите очки (Quest Link / Air Link) или откройте страницу в браузере самих очков.';
   const body = `<div style="max-height:58vh;overflow:auto;padding-right:6px"><p style="margin:0 0 10px">${status}</p>
     ${vrBtn ? '<div id="vrHost" style="margin:0 0 12px"></div>' : ''}
+    <p style="margin:0 0 12px;line-height:1.5">${ar ? '<b>Смешанная реальность:</b> кнопка «Смешанная реальность» внизу окна — фон прозрачный, вы видите свою комнату, а стол с фигурами висит в ней. Двигайте его грипом, ставьте на настоящий стол.' : 'Смешанная реальность (видеть комнату вместо фона) здесь недоступна: нужен «Браузер Meta Quest» с включённым пропуском камер (passthrough).'}</p>
     <p style="margin:0 0 6px"><b>Как это работает в VR</b></p>
     <ul style="margin:0 0 10px;padding-left:18px;line-height:1.55">
       <li>Вы стоите на полу с сеткой 0,5 м под небом; стол с фигурами парит перед вами (200 мм → 40 см). Можно ходить вокруг.</li>
@@ -5889,20 +6263,37 @@ async function vrDialog(){
       <li><b>Выбор, Двигать, Поднять</b> — выбрать фигуру и перетащить по столу или вверх. <b>Сдвинуть</b> — грань, ребро или угол двигается свободно или по оси X, Y, Z и по нормали. <b>Вытянуть, Скругление, Фаска, Оболочка</b> — выберите грань или ребро и потяните оранжевый шар; значение можно поправить кнопками −5 −1 +1 +5, затем «Применить».</li>
       <li><b>Несколько фигур:</b> кнопка «Несколько» в палитре или курок второй руки как Shift. Когда выбрано две и больше, в палитре появляются <b>Объединить, Вычесть, Пересечь, Группа</b> (основная — первая выбранная). «Двигать» и «Поднять» двигают все выбранные сразу.</li>
       <li>Куб, Сфера, Цилиндр, Конус — поставить на стол курком. Отмена, Повтор, Копия, Удалить — в палитре.</li>
+      <li><b>Без контроллеров (руки):</b> включите «Отслеживание рук» в настройках очков и отложите контроллеры. Щипок указательным и большим пальцами — как курок, щипок средним и большим — взять стол (двумя руками — масштаб). Палитра в этом режиме висит слева в воздухе. Круговая прокрутка стиками недоступна: вращайте стол двумя руками.</li>
       <li><b>Боковая кнопка (grip)</b> одной рукой — взять стол и двигать вместе с рукой; двумя руками — растянуть или сжать (масштаб).</li>
-      <li>Правый стик — вращать и менять размер, левый ↑ ↓ — выше или ниже. A или X — вернуть вид, B или Y — отменить операцию или снять выбор.</li>
+      <li>Стик руки с указателем — вращать и менять размер стола. Стик руки с палитрой: ↑ ↓ — выше или ниже, ← → — размер палитры, нажатие — закрепить палитру в воздухе или вернуть в руку. A или X — вернуть вид, B или Y — отменить операцию или снять выбор.</li>
+      <li><b>Луч:</b> кнопка «Луч» в палитре переключает стабилизацию: сырой, средний, сильный. Она гасит дрожь руки, а нажатие курка или щипка берёт цель, на которую вы смотрели долю секунды назад, поэтому щипок не сбивает прицел.</li>
+      <li><b>«К фигурам»:</b> при перемещении и подъёме края и центры фигуры прилипают к краям и центрам соседних фигур и к нулям стола (≈1,5 см вашего масштаба). Линии показывают совпадение: красная — X, зелёная — Y, синяя — Z. Цели — габаритные рамки фигур, а не вершины сетки.</li>
+      <li><b>Страница «Вид ▸»</b> (кнопка в шапке палитры): каркас, рентген, тени, «Показать всё», линейка (курок на двух точках — расстояние в мм), виньетка при движении, список фигур (◂ ▸), цвет выбранной фигуры, сохранение проекта и экспорт STL. Файлы сохраняет браузер очков — их можно найти в «Загрузках».</li>
+      <li>При наведении на кнопку палитры внизу появляется подсказка. У выбранной фигуры над ней висят её размеры в мм.</li>
     </ul>
+    <p style="margin:0 0 6px"><b>Фон окружения в VR</b></p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 6px">
+      <select id="bgSel">${XR_BGS.map((b, i) => `<option value="${i}"${XR.bg.kind === 'preset' && XR.bg.idx === i ? ' selected' : ''}>${b[1]}</option>`).join('')}${XR.bg.kind !== 'preset' ? `<option value="x" selected>${esc(xrBgName())}</option>` : ''}</select>
+      <button id="bgRnd" type="button">Случайный из интернета</button><button id="bgOwn" type="button">Своя панорама…</button>
+      <label><input id="bgLit" type="checkbox"${XR.bg.lit ? ' checked' : ''}> свет от фона</label></div>
+    <p style="margin:0 0 12px;line-height:1.5;color:#667">Панорамы из сети берутся с Poly Haven (лицензия CC0), нужен интернет. Своя — картинка 2:1 (jpg, png) или .hdr. Применяется при входе в VR; то же есть в палитре на странице «Вид».</p>
     <p style="margin:0 0 6px"><b>Стерео-пара</b></p>
     <p style="margin:0 0 8px;line-height:1.55">Экран делится на левый и правый кадры — для 3D-телевизора (режим «Side-by-Side») или телефона в очках-«картонке». Выход — Esc, силу объёма меняют клавиши [ и ].</p>
     <label style="display:flex;align-items:center;gap:10px">Сила объёма <input id="stRng" type="range" min="0.005" max="0.09" step="0.005" value="${SET.stereo}" style="flex:1"><b id="stVal" style="min-width:44px;text-align:right">${Math.round(SET.stereo / 0.035 * 100)}%</b></label></div>`;
   showModal({ title:'VR для Meta Quest и стерео', body, buttons:[
     { label:stereoOn ? 'Выключить стерео-пару' : 'Стерео-пара', action:() => { closeModal(); setStereo(!stereoOn); } },
     ...(stereoOn ? [] : [{ label:'На весь экран + стерео', action:() => { closeModal(); try { document.documentElement.requestFullscreen?.().catch(() => toast('Полный экран здесь запрещён — нажмите F11')); } catch (_) {} setStereo(true); } }]),
+    ...(ar ? [{ label:'Смешанная реальность', primary:true, action:async () => { closeModal(); try { await xrStart('immersive-ar'); } catch (e) { uiAlert('Не удалось войти в смешанную реальность: ' + (e.message || e), { type:'error', title:'Смешанная реальность' }); } } }] : []),
     ...(vr ? [{ label:vrBtn ? 'Войти иначе' : 'Открыть в VR', primary:!vrBtn, action:async () => { closeModal(); try { await xrStart(); } catch (e) { uiAlert('Не удалось войти в VR: ' + (e.message || e), { type:'error', title:'VR' }); } } }] : []),
     { label:'Закрыть', primary:!vr, action:closeModal }
   ], onOpen:() => {
     const host = document.getElementById('vrHost');
     if (host && vrBtn) { host.appendChild(vrBtn); host.onclick = () => setTimeout(closeModal, 0); }       // кнопка сама запрашивает сессию, затем закрываем окно
+    const bs = document.getElementById('bgSel'), br = document.getElementById('bgRnd'), bo = document.getElementById('bgOwn'), bl = document.getElementById('bgLit');
+    if (bs) bs.onchange = () => { if (bs.value === 'x') return; XR.bg.idx = +bs.value; XR.bg.kind = 'preset'; xrSaveSet(); };
+    if (bl) bl.onchange = () => { XR.bg.lit = bl.checked; xrSaveSet(); };
+    if (bo) bo.onclick = xrBgPickFile;
+    if (br) br.onclick = async () => { br.disabled = true; br.textContent = 'Загрузка…'; await xrBgRandom(); br.disabled = false; br.textContent = 'Случайный из интернета'; if (bs) { const o = bs.querySelector('option[value=x]') || bs.appendChild(Object.assign(document.createElement('option'), { value:'x' })); o.textContent = xrBgName(); bs.value = 'x'; } toast(XR.bg.kind === 'web' ? 'Фон из сети готов — войдите в VR' : (XR.bg.note || 'Не получилось загрузить из сети, проверьте интернет')); };
     const r = document.getElementById('stRng'); if (!r) return;
     r.oninput = () => { SET.stereo = +r.value; saveSet(); document.getElementById('stVal').textContent = Math.round(SET.stereo / 0.035 * 100) + '%'; };
   }});
@@ -5918,7 +6309,8 @@ const OFFLINE_SRC = [
   ['orbit', 'three/addons/controls/OrbitControls.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/controls/OrbitControls.js`],
   ['tform', 'three/addons/controls/TransformControls.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/controls/TransformControls.js`],
   ['bgu', 'three/addons/utils/BufferGeometryUtils.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/utils/BufferGeometryUtils.js`],
-  ['vrb', 'three/addons/webxr/VRButton.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/webxr/VRButton.js`]
+  ['vrb', 'three/addons/webxr/VRButton.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/webxr/VRButton.js`],
+  ['rgbe', 'three/addons/loaders/RGBELoader.js', `https://cdn.jsdelivr.net/npm/three@${OFFLINE_V}/examples/jsm/loaders/RGBELoader.js`]
 ];
 const isOfflineBuild = () => !!document.getElementById('m3d-offline');
 function buildOfflineHtml(src, mods, extra){
