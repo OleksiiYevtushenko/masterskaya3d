@@ -3880,7 +3880,7 @@ function cancelFaceOp(back = true){
   restoreFaceItem();
   faceOp = null;
   detachFxGizmo(); fxClear();
-  glyphEl.classList.remove('show'); paramsEl.classList.remove('show'); vp.classList.remove('placing');
+  glyphEl._side = null; glyphEl.classList.remove('show'); paramsEl.classList.remove('show'); vp.classList.remove('placing');
   cv.style.cursor = '';
   if (back && o.item && o.item.parent) {             // Esc — назад к выделенным граням/рёбрам
     select(o.item);
@@ -4073,9 +4073,18 @@ function updateGlyph(){
   let x = 12, y = 12;
   let anchor = tc.object === fxHelper ? fxHelper.position : null;
   if (!anchor && o.item) { const b = worldBox(o.item); anchor = new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z); }
-  if (anchor) { const s = toScreen(anchor); x = s.x - r.left + 34; y = s.y - r.top - 18; }
-  x = Math.max(8, Math.min(x, r.width - glyphEl.offsetWidth - 8));
-  y = Math.max(8, Math.min(y, r.height - glyphEl.offsetHeight - 8));
+  const w = glyphEl.offsetWidth, h = glyphEl.offsetHeight;
+  if (anchor && tc.object === fxHelper) {
+    // окошко не должно закрывать стрелку/манипулятор: берём сторону, где оно целиком в окне и вне зоны манипулятора
+    const s = toScreen(anchor), ax = s.x - r.left, ay = s.y - r.top, R = 112 * (SET.gizmo || 0.85) + 18, g = 10;
+    const cand = { right:[ax + R + g, ay - h / 2], left:[ax - R - g - w, ay - h / 2], below:[ax - w / 2, ay + R + g], above:[ax - w / 2, ay - R - g - h] };
+    const fits = k => { const [cx, cy] = cand[k]; return cx >= 8 && cy >= 8 && cx + w <= r.width - 8 && cy + h <= r.height - 8; };
+    let side = glyphEl._side && fits(glyphEl._side) ? glyphEl._side : ['right', 'below', 'above', 'left'].find(fits);
+    if (!side) side = 'below';
+    glyphEl._side = side; [x, y] = cand[side];
+  } else if (anchor) { const s = toScreen(anchor); x = s.x - r.left + 34; y = s.y - r.top - 18; }
+  x = Math.max(8, Math.min(x, r.width - w - 8));
+  y = Math.max(8, Math.min(y, r.height - h - 8));
   glyphEl.style.left = x + 'px'; glyphEl.style.top = y + 'px';
 }
 
