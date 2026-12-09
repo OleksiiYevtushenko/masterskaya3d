@@ -5224,11 +5224,11 @@ const xrRig = new THREE.Group(); xrRig.matrixAutoUpdate = false; xrRig.name = 'x
 { let sv = {}; try { sv = JSON.parse(localStorage.getItem('m3d.vr') || '{}') || {}; } catch (_) {}
   XR.lefty = !!sv.lefty; XR.palScale = Math.min(1.8, Math.max(0.6, +sv.palScale || 1)); XR.pinned = false; XR.stab = sv.stab === undefined ? 1 : Math.min(2, Math.max(0, +sv.stab | 0)); XR.geo = sv.geo !== false; XR.vig = sv.vig !== false; XR.sd = null; XR.hist = []; XR.lastT = 0; XR.prevRaw = null; }
 let xrSaveT = 0;
-function xrSaveSet(){ clearTimeout(xrSaveT); xrSaveT = setTimeout(() => { try { localStorage.setItem('m3d.vr', JSON.stringify({ lefty:XR.lefty, palScale:+XR.palScale.toFixed(2), stab:XR.stab, geo:XR.geo, vig:XR.vig, bg:XR.bg.idx, bq:XR.bg.q, blit:XR.bg.lit })); } catch (_) {} }, 400); }
+function xrSaveSet(){ clearTimeout(xrSaveT); xrSaveT = setTimeout(() => { try { localStorage.setItem('m3d.vr', JSON.stringify({ lefty:XR.lefty, palScale:+XR.palScale.toFixed(2), stab:XR.stab, geo:XR.geo, vig:XR.vig, bg:XR.bg.idx, bq:XR.bg.q, bqv:2, blit:XR.bg.lit })); } catch (_) {} }, 400); }
 const vrRay = new THREE.Raycaster();
 if (XR.stab === undefined) XR.stab = 1; if (XR.geo === undefined) XR.geo = true;
 { let sv = {}; try { sv = JSON.parse(localStorage.getItem('m3d.vr') || '{}'); } catch (_) {}
-  XR.bg = { idx:Math.min(4, Math.max(0, +sv.bg | 0)), q:['1k', '2k', '4k'].includes(sv.bq) ? sv.bq : '2k', lit:!!sv.blit, tex:null, name:'', kind:'preset', ids:null, busy:false, env:null }; }
+  XR.bg = { idx:Math.min(4, Math.max(0, +sv.bg | 0)), q:sv.bqv === 2 && ['1k', '2k', '4k', '8k'].includes(sv.bq) ? sv.bq : '4k', lit:!!sv.blit, tex:null, name:'', kind:'preset', ids:null, busy:false, env:null }; }
 XR.page = 'main'; XR.wire = false; XR.xray = false; XR.shade = false; XR.ruler = false; XR.vig = true; XR.rl = null; XR.vf = 0; XR.vigA = 0; XR.mvT = 0; XR.mvSig = 0;
 let xrUI = null, xrEnv = null, xrHandle = null;
 const xrRay = [0, 1].map(i => {
@@ -5359,7 +5359,7 @@ const XR_PW = 1024, XR_PH = 832;
 const XR_TOOLS = [['select', 'Выбор'], ['move', 'Двигать'], ['lift', 'Поднять'], ['rotate', 'Вращать'], ['scale', 'Размер'], ['tweak', 'Сдвинуть'], ['press', 'Вытянуть'], ['fillet', 'Скругление'], ['chamfer', 'Фаска'], ['shell', 'Оболочка']];
 const XR_KEYS = [['7','7'],['8','8'],['9','9'],['back','⌫'],['4','4'],['5','5'],['6','6'],['neg','±'],['1','1'],['2','2'],['3','3'],['dot',',']];
 const XR_COLORS = [0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x2f8fe0, 0x9b59b6, 0xecf0f1, 0x34495e];
-const XR_TIPS = { page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'ar:place':'Навести луч на настоящий стол или пол и нажать курок: стол с фигурами встанет туда', 'ar:free':'Снять закрепление: стол снова можно двигать свободно', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K чётче', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
+const XR_TIPS = { page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:shot':'Снимок того, что вы видите: через 3 секунды, чтобы успеть посмотреть куда нужно. Файл PNG в «Загрузках» очков', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'ar:place':'Навести луч на настоящий стол или пол и нажать курок: стол с фигурами встанет туда', 'ar:free':'Снять закрепление: стол снова можно двигать свободно', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K по умолчанию, 8K самая чёткая, но тяжёлая (если файла нет — берётся ближайший)', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
   tweak:'Сдвинуть: грань, ребро или угол', press:'Вытянуть: тянуть грань вдоль нормали', fillet:'Скругление: выберите рёбра и задайте радиус', chamfer:'Фаска: выберите рёбра и задайте размер', shell:'Оболочка: сделать фигуру полой',
   stab:'Стабилизация луча: гасит дрожь руки. Сильная — точнее, но с лёгкой задержкой', geo:'Привязка к фигурам: края и центры выравниваются по соседним фигурам и столу', hand:'Поменять руки местами: указатель и палитра', reset:'Вернуть размер и положение стола', multi:'Включено: курок добавляет фигуру в выбор', undo:'Отменить последнее действие', redo:'Вернуть отменённое действие', dup:'Копировать выбранное', del:'Удалить выбранное',
   ok:'Применить операцию', no:'Отменить операцию', 'c:add':'Объединить выбранные в одну фигуру', 'c:sub':'Вычесть остальные из первой выбранной', 'c:int':'Оставить только общую часть', grp:'Сгруппировать выбранные',
@@ -5388,7 +5388,8 @@ function xrLayout(){
     bt('v:prev', '◂ Фигура', 260, 2); bt('v:next', 'Фигура ▸', 260, 3);
     const sw = (XR_PW - gx * 2 - 7 * 10) / 8;
     XR_COLORS.forEach((c, i) => L.push({ id:'col:' + c, label:'', color:'#' + c.toString(16).padStart(6, '0'), x:gx + i * (sw + 10), y:404, w:sw, h:64, small:true, disabled:!selection.length }));
-    bt('v:save', 'Сохранить', 522, 0); bt('v:stl', 'Экспорт STL', 522, 1); bt('v:all', 'Выбрать всё', 522, 2); bt('v:clear', 'Снять выбор', 522, 3);
+    { const pw5 = (XR_PW - gx * 2 - 4 * 10) / 5, pb = (k, id, label, extra = {}) => L.push(Object.assign({ id, label, x:gx + k * (pw5 + 10), y:522, w:pw5, h:100, small:true }, extra));
+      pb(0, 'v:save', 'Сохранить'); pb(1, 'v:stl', 'STL'); pb(2, 'v:all', 'Все'); pb(3, 'v:clear', 'Снять'); pb(4, 'v:shot', XR.shotAt ? 'Снимок ' + Math.max(1, Math.ceil((XR.shotAt - performance.now()) / 1000)) + '…' : 'Снимок 3 с', { active:!!XR.shotAt }); }
     const fw = (XR_PW - gx * 2 - 4 * 10) / 5, fb = (k, id, label, extra = {}) => L.push(Object.assign({ id, label, x:gx + k * (fw + 10), y:662, w:fw, h:58, small:true }, extra));
     if (XR.mr) fb(0, 'bg:none', 'Фон: ваша комната', { disabled:true }); else fb(0, 'bg:next', 'Фон: ' + xrBgName(), { active:XR.bg.kind === 'preset' }); if (!XR.mr) fb(1, 'bg:rnd', XR.bg.busy ? 'Загрузка…' : 'Из сети', { active:XR.bg.kind === 'web', disabled:XR.bg.busy });
     if (XR.mr) { fb(1, 'ar:place', XR.place ? 'Целюсь…' : 'На стол', { active:XR.place }); fb(2, 'ar:free', XR.ar && XR.ar.anchor ? 'Открепить' : 'Не закреплён', { disabled:!(XR.ar && XR.ar.anchor) }); }
@@ -5521,7 +5522,7 @@ function xrBuildUI(){
 }
 function xrPanelSync(){
   const sig = [XR.tool, XR.prim, XR.lefty, faceOp ? faceOp.tool + faceOp.val + faceOp.delta.join(',') + XR.axis + '|' + faceOp.picks.length + (faceOp.item ? faceOp.item.name : '') : '-', XR.hoverBtn, XR.note, performance.now() - XR.noteT < 6000,
-    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
+    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, XR.shotAt ? Math.ceil((XR.shotAt - performance.now()) / 1000) : 0, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
   if (sig !== XR.sig) { XR.sig = sig; xrDraw(); }
 }
 
@@ -5560,7 +5561,7 @@ function xrDimUpdate(){
   }
   if (!hd.dimPos) return;
   const k = 1 / XR.scale; hd.dim.visible = true;
-  hd.dim.scale.set(0.15 * k, 0.15 * 96 / 520 * k, 1); hd.dim.position.copy(hd.dimPos).addScaledVector(_z, 0.05 * k);
+  hd.dim.scale.set(0.15, 0.15 * 96 / 520, 1);   // спрайт масштабируется в видовом пространстве (реальные метры), поэтому без k hd.dim.position.copy(hd.dimPos).addScaledVector(_z, 0.05 * k);
 }
 function xrHandleUpdate(){
   const hd = xrHandle, o = faceOp; if (!hd) return;
@@ -5578,7 +5579,7 @@ function xrHandleUpdate(){
     c.fillStyle = '#fff'; c.font = (o.tool === 'tweak' ? '700 38px' : '700 54px') + ' system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 160, 58);
     hd.tex.needsUpdate = true;
   }
-  hd.lab.scale.set(0.1 * k, 0.1 * 110 / 320 * k, 1); hd.lab.position.copy(H).addScaledVector(_z, 0.06 * k);
+  hd.lab.scale.set(0.1, 0.1 * 110 / 320, 1); hd.lab.position.copy(H).addScaledVector(_z, 0.06 * k);
 }
 
 /* ---- лучи: что под курсором ---- */
@@ -5750,7 +5751,7 @@ async function xrBgLoadFile(file){
     if (/\.hdr$/i.test(file.name)) { const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'); tex = await new RGBELoader().loadAsync(url); }
     else {
       const img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('не картинка')); im.src = url; });
-      const sc = Math.min(1, 4096 / img.width), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      const sc = Math.min(1, 8192 / img.width), cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       if (Math.abs(img.width / img.height - 2) > 0.15) xrNote('Это не панорама 2:1 — картинка будет растянута');
     }
@@ -5767,9 +5768,9 @@ async function xrBgRandom(){
     if (!XR.bg.ids) { const all = await (await jf('https://api.polyhaven.com/assets?t=hdris')).json(); XR.bg.ids = Object.entries(all).map(([id, v]) => [id, v.name || id]); }
     const [id, nm] = XR.bg.ids[Math.floor(Math.random() * XR.bg.ids.length)];
     const files = await (await jf('https://api.polyhaven.com/files/' + id)).json(), h = files.hdri || {};
-    const q = [XR.bg.q, '2k', '1k', '4k'].find(k => h[k] && h[k].hdr), url = q && h[q].hdr.url;
+    const order = ['8k', '4k', '2k', '1k'], want = order.indexOf(XR.bg.q), q = [...order.slice(want), ...order.slice(0, want).reverse()].find(k => h[k] && h[k].hdr), url = q && h[q].hdr.url;
     if (!url) throw new Error('нет файла нужного размера');
-    xrNote(`Скачиваю «${nm}» (${q.toUpperCase()})…`);
+    xrNote(`Скачиваю «${nm}» (${q.toUpperCase()}${q !== XR.bg.q ? ', нужного размера нет' : ''}${q === '8k' ? ', файл крупный — подождите' : ''})…`);
     const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
     const tex = await new RGBELoader().loadAsync(url);
     xrBgSetTex(tex, 'web', nm); xrNote(`Фон: ${nm} · Poly Haven, CC0`);
@@ -5781,7 +5782,7 @@ function xrBgPress(id){
   if (id === 'rnd') return xrBgRandom();
   if (id === 'own') { xrNote('Откроется выбор файла — возможно, браузер выйдет из VR. Надёжнее выбрать панораму заранее в окне «VR»'); return xrBgPickFile(); }
   if (id === 'lit') { XR.bg.lit = !XR.bg.lit; xrBgApply(); xrSaveSet(); return xrNote(XR.bg.lit ? 'Свет от фона включён' : 'Свет от фона выключен'); }
-  if (id === 'q') { XR.bg.q = XR.bg.q === '1k' ? '2k' : XR.bg.q === '2k' ? '4k' : '1k'; xrSaveSet(); return xrNote('Следующая панорама из сети: ' + XR.bg.q.toUpperCase()); }
+  if (id === 'q') { XR.bg.q = { '1k':'2k', '2k':'4k', '4k':'8k', '8k':'1k' }[XR.bg.q]; xrSaveSet(); return xrNote('Следующая панорама из сети: ' + XR.bg.q.toUpperCase()); }
 }
 
 /* ---- смешанная реальность: поиск поверхностей (hit-test) и закрепление стола в комнате (anchors) ---- */
@@ -5836,6 +5837,40 @@ function xrArUpdate(){
     let p = null; try { p = fr.getPose(A.anchor.anchorSpace, ref); } catch (_) {}
     if (p) { XR.pos.set(p.transform.position.x, p.transform.position.y, p.transform.position.z); A.last.copy(XR.pos); }
   }
+}
+
+/* ---- снимок: сцена рисуется ещё раз из точки зрения головы в картинку 1920×1080 и сохраняется как PNG ---- */
+let xrShotRT = null, xrShotCam = null;
+async function xrShoot(){
+  const W = 1920, H = 1080;
+  if (!xrShotCam) { xrShotCam = new THREE.PerspectiveCamera(70, W / H, 0.02, 60); xrShotCam.matrixAutoUpdate = false; xrShotCam.matrixWorldAutoUpdate = false; }
+  xrRig.updateMatrixWorld(true); persp.updateMatrix();
+  const head = xrRig.matrixWorld.clone().multiply(persp.matrix);
+  xrShotCam.matrix.copy(head); xrShotCam.matrixWorld.copy(head); xrShotCam.matrixWorldInverse.copy(head).invert(); xrShotCam.updateProjectionMatrix();
+  const useF = true; let px, isF = useF;
+  const draw = type => {
+    if (xrShotRT) xrShotRT.dispose();
+    xrShotRT = new THREE.WebGLRenderTarget(W, H, { type, samples:4 });
+    const was = { en:renderer.xr.enabled, tgt:renderer.getRenderTarget() };
+    renderer.xr.enabled = false; renderer.setRenderTarget(xrShotRT);
+    try { renderer.clear(); renderer.render(scene, xrShotCam); px = type === THREE.FloatType ? new Float32Array(W * H * 4) : new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(xrShotRT, 0, 0, W, H, px); }
+    finally { renderer.setRenderTarget(was.tgt); renderer.xr.enabled = was.en; }
+  };
+  try { draw(THREE.FloatType); } catch (_) { isF = false; draw(THREE.UnsignedByteType); }
+  const lut = new Uint8Array(1025); for (let i = 0; i <= 1024; i++) { const v = i / 1024; lut[i] = Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); }
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'), img = c.createImageData(W, H), d = img.data;
+  for (let y = 0; y < H; y++) { const so = (H - 1 - y) * W * 4, dof = y * W * 4;
+    for (let x = 0; x < W * 4; x += 4) {
+      const a = isF ? Math.min(1, Math.max(0, px[so + x + 3])) : px[so + x + 3] / 255;
+      for (let k = 0; k < 3; k++) { const v = isF ? Math.min(1, Math.max(0, px[so + x + k])) : px[so + x + k] / 255; d[dof + x + k] = lut[Math.round((a > 0 ? Math.min(1, v / a) : v) * 1024)]; }   // из предумноженного альфа-канала
+      d[dof + x + 3] = Math.round(a * 255);
+    } }
+  c.putImageData(img, 0, 0);
+  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('не удалось собрать PNG');
+  const t = new Date(), p2 = n => String(n).padStart(2, '0'), name = `vr_snimok_${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}_${p2(t.getHours())}${p2(t.getMinutes())}${p2(t.getSeconds())}.png`;
+  const saved = await download(name, await blob.arrayBuffer(), 'image/png');
+  if (saved) { sfx('save'); xrNote('Снимок сохранён: ' + saved + (XR.mr ? ' (комната с камер не снимается — только стол и фигуры)' : '')); }
 }
 
 /* ---- страница «Вид» ---- */
@@ -5897,7 +5932,7 @@ function xrRulerUpdate(){
       r.txt = t; const c = r.cv.getContext('2d'); c.clearRect(0, 0, 640, 96); xrRR(c, 6, 6, 628, 84, 24); c.fillStyle = 'rgba(11,17,27,.92)'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#ffd23f'; c.stroke();
       c.fillStyle = '#fff'; c.font = '700 36px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 320, 50); r.tex.needsUpdate = true;
     }
-    r.spr.position.copy(a).addScaledVector(d, 0.5).addScaledVector(_z, 0.05 * k); r.spr.scale.set(0.22 * k, 0.22 * 96 / 640 * k, 1);
+    r.spr.position.copy(a).addScaledVector(d, 0.5).addScaledVector(_z, 0.05 * k); r.spr.scale.set(0.22, 0.22 * 96 / 640, 1);
   }
 }
 function xrRulerClear(){
@@ -5933,6 +5968,7 @@ async function xrViewPress(id){
   }
   if (id === 'all') { selectAll(); return xrNote('Выбрано всё'); }
   if (id === 'clear') { setSelection([]); return; }
+  if (id === 'shot') { XR.shotAt = performance.now() + 3000; return xrNote('Снимок через 3 секунды — посмотрите, что нужно показать'); }
   if (id === 'save') {
     try {
       const name = safeName(projectName === 'Без названия' ? 'проект' : projectName), seq = changeSeq;
@@ -6207,6 +6243,7 @@ function xrLoop(){
     const isPal = src.handedness !== (XR.lefty ? 'left' : 'right');          // рука с палитрой
     const sc = gp.buttons[3] && gp.buttons[3].pressed;
     if (isPal && sc && !XR.btn[src.handedness + 's']) xrTogglePin();
+    if (!isPal && sc && !XR.btn[src.handedness + 's']) XR.shot = true;     // нажатие стика указывающей руки — мгновенный снимок
     XR.btn[src.handedness + 's'] = !!sc;
     const a = gp.axes; if (!a || a.length < 4) continue;
     const x = Math.abs(a[2]) > 0.15 ? a[2] : 0, y = Math.abs(a[3]) > 0.15 ? a[3] : 0;
@@ -6222,6 +6259,8 @@ function xrLoop(){
   xrNoCull();
   try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrArUpdate(); xrRulerUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); }
   catch (err) { if (!XR.warned) { XR.warned = true; console.error(err); xrNote('Ошибка в VR: ' + (err.message || err)); } xrApplyRig(); xrRig.updateMatrixWorld(true); }
+  if (XR.shotAt && performance.now() >= XR.shotAt) { XR.shotAt = 0; XR.shot = true; }
+  if (XR.shot) { XR.shot = false; try { xrShoot(); } catch (err) { xrNote('Снимок не удался: ' + (err && err.message || err)); } }
   renderer.render(scene, persp);
 }
 /* Вход в VR устроен как в примере three.js (webxr_vr_sandbox): обработчики начала и конца сессии вешаются один раз,
@@ -6342,6 +6381,7 @@ async function vrDialog(){
       <li><b>Луч:</b> кнопка «Луч» в палитре переключает стабилизацию: сырой, средний, сильный. Она гасит дрожь руки, а нажатие курка или щипка берёт цель, на которую вы смотрели долю секунды назад, поэтому щипок не сбивает прицел.</li>
       <li><b>«К фигурам»:</b> при перемещении и подъёме края и центры фигуры прилипают к краям и центрам соседних фигур и к нулям стола (≈1,5 см вашего масштаба). Линии показывают совпадение: красная — X, зелёная — Y, синяя — Z. Цели — габаритные рамки фигур, а не вершины сетки.</li>
       <li><b>Страница «Вид ▸»</b> (кнопка в шапке палитры): каркас, рентген, тени, «Показать всё», линейка (курок на двух точках — расстояние в мм), виньетка при движении, список фигур (◂ ▸), цвет выбранной фигуры, сохранение проекта и экспорт STL. Файлы сохраняет браузер очков — их можно найти в «Загрузках».</li>
+      <li><b>Снимок:</b> кнопка «Снимок 3 с» на странице «Вид» (или нажатие стика указывающей руки — сразу) сохраняет PNG 1920×1080 того, что вы видите, в «Загрузки» очков. Потом его можно отправить с очков через браузер или приложение «Файлы». В смешанной реальности изображение комнаты с камер недоступно — на снимке только стол и фигуры на прозрачном фоне.</li>
       <li>При наведении на кнопку палитры внизу появляется подсказка. У выбранной фигуры над ней висят её размеры в мм.</li>
     </ul>
     <p style="margin:0 0 6px"><b>Фон окружения в VR</b></p>
