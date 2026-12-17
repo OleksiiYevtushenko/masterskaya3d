@@ -139,7 +139,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 @keyframes spin{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:#0008}
 #modal.show{display:flex}
-.mbox{width:min(440px,calc(100vw - 32px));background:#2a2f37;border:1px solid #15181c;border-radius:9px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px 20px}
+.mbox{width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow-y:auto;background:#2a2f37;border:1px solid #15181c;border-radius:9px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px 20px}
 .mbox h3{margin:0 0 14px;font-size:15px;font-weight:600}
 .mfield{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .mfield span{color:#c5ccd5;white-space:nowrap}
@@ -670,7 +670,14 @@ const TOOLS = [
     {label:'Разрезать на части…', action:() => bldCutDialog()},
     {label:'Автоподдержки…', action:() => bldSupportDialog()},
     {label:'Сделать полой (для смолы)…', action:() => bldHollowDialog()},
-    {label:'Проверить толщину стенок…', action:() => bldWallsDialog()}]}
+    {label:'Проверить толщину стенок…', action:() => bldWallsDialog()}]},
+  {name:'Механика', icon:'modify', items:[
+    {label:'Шестерня и пара шестерён…', action:() => mechGearDialog()},
+    {label:'Болт, гайка, шайба…', action:() => mechFastDialog()},
+    {label:'Труба или муфта с резьбой…', action:() => mechTubeDialog()},
+    {label:'Банка с крышкой…', action:() => mechJarDialog()},
+    {label:'Заклёпка…', action:() => mechRivetDialog()},
+    {label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog()}]}
 ];
 const FILE_MENU = [
   {label:'Новый проект', icon:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', action:() => newProject()},
@@ -5567,6 +5574,371 @@ function bldBearingDialog(){
       { label:'Отмена', action:() => closeModal() }] });
 }
 
+
+/* ======================= Механика: шестерни, резьба, крепёж (чистая геометрия) ======================= */
+// Универсальная «стопка слоёв»: каждый слой — контур r(θ) на высоте z (вращение rot), необязательно с внутренним отверстием.
+// th — общие углы вершин (возрастают на 2π). Соседние слои с одной z дают горизонтальные «ступеньки».
+function mechStack(th, layers){
+  const N = th.length, pos = [], eq = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+  const pt = (r, L, i, inn) => { const a = th[i] + (inn && L.irot !== undefined ? L.irot : L.rot); return [r[i] * Math.cos(a), r[i] * Math.sin(a), L.z]; };
+  const tri = (a, b, c) => { if (eq(a, b) || eq(b, c) || eq(a, c)) return; pos.push(...a, ...b, ...c); };
+  const ring = (ra, La, rb, Lb, flip) => {                 // боковая полоса между контурами; flip — нормаль внутрь (внутренний контур)
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N, a0 = pt(ra, La, i, flip), a1 = pt(ra, La, j, flip), b0 = pt(rb, Lb, i, flip), b1 = pt(rb, Lb, j, flip);
+      if (flip) { tri(a0, b1, a1); tri(a0, b0, b1); } else { tri(a0, a1, b1); tri(a0, b1, b0); }
+    }
+  };
+  const fan = (r, L, up, inn) => { const c = [0, 0, L.z]; for (let i = 0; i < N; i++) { const j = (i + 1) % N, a = pt(r, L, i, inn), b = pt(r, L, j, inn); if (up) tri(c, a, b); else tri(c, b, a); } };
+  const annulus = (ro, ri, L, up) => { for (let i = 0; i < N; i++) { const j = (i + 1) % N, o0 = pt(ro, L, i), o1 = pt(ro, L, j), i0 = pt(ri, L, i, true), i1 = pt(ri, L, j, true); if (up) { tri(o0, o1, i1); tri(o0, i1, i0); } else { tri(o1, o0, i0); tri(o1, i0, i1); } } };
+  const F = layers[0], E = layers[layers.length - 1];
+  if (F.inner) annulus(F.outer, F.inner, F, false); else fan(F.outer, F, false);
+  if (E.inner) annulus(E.outer, E.inner, E, true); else fan(E.outer, E, true);
+  for (let k = 0; k + 1 < layers.length; k++) {
+    const A = layers[k], B = layers[k + 1];
+    ring(A.outer, A, B.outer, B, false);
+    if (A.inner && B.inner) ring(A.inner, A, B.inner, B, true);
+    else if (!A.inner && B.inner) fan(B.inner, B, true, true);       // дно полости
+    else if (A.inner && !B.inner) fan(A.inner, A, false, true);      // потолок полости
+  }
+  let v = 0;
+  for (let i = 0; i < pos.length; i += 9) v += pos[i] * (pos[i+4] * pos[i+8] - pos[i+5] * pos[i+7]) - pos[i+1] * (pos[i+3] * pos[i+8] - pos[i+5] * pos[i+6]) + pos[i+2] * (pos[i+3] * pos[i+7] - pos[i+4] * pos[i+6]);
+  if (v < 0) for (let i = 0; i < pos.length; i += 9) for (let k = 0; k < 3; k++) { const t = pos[i + 3 + k]; pos[i + 3 + k] = pos[i + 6 + k]; pos[i + 6 + k] = t; }
+  return Float32Array.from(pos);
+}
+const mechTh = n => Array.from({ length:n }, (_, i) => i / n * 2 * Math.PI);
+const mechCirc = (n, r) => new Array(n).fill(r);
+const mechHexR = (th, af) => th.map(a => { const x = ((a % (Math.PI / 3)) + Math.PI / 3) % (Math.PI / 3) - Math.PI / 6; return af / 2 / Math.cos(x); });
+const mechCheck = pos => {            // 0 — тело замкнуто и согласовано (каждое ребро встречается в обе стороны по разу)
+  const key = i => (Math.round(pos[i] * 1e4) + 0) + "," + (Math.round(pos[i + 1] * 1e4) + 0) + "," + (Math.round(pos[i + 2] * 1e4) + 0), m = new Map();
+  for (let t = 0; t < pos.length; t += 9) for (let e = 0; e < 3; e++) { const a = key(t + e * 3), b = key(t + ((e + 1) % 3) * 3); if (a === b) continue; m.set(a + '>' + b, (m.get(a + '>' + b) || 0) + 1); }
+  let bad = 0; for (const [k, c] of m) { const [a, b] = k.split('>'); if (c !== 1 || m.get(b + '>' + a) !== 1) bad++; } return bad;
+};
+const mechVol = pos => { let v = 0; for (let i = 0; i < pos.length; i += 9) v += pos[i] * (pos[i+4] * pos[i+8] - pos[i+5] * pos[i+7]) - pos[i+1] * (pos[i+3] * pos[i+8] - pos[i+5] * pos[i+6]) + pos[i+2] * (pos[i+3] * pos[i+7] - pos[i+4] * pos[i+6]); return v / 6; };
+
+/* ---- шестерня ---- */
+const mechInv = f => Math.tan(f) - f;
+function mechGearProfile(z, m, alpha, bl){      // m, alpha — торцевые; bl — боковой зазор, мм
+  const rp = m * z / 2, rb = rp * Math.cos(alpha), rf = Math.max(rp - 1.25 * m, rp * 0.35);
+  let ra = rp + m; const tau = 2 * Math.PI / z;
+  const h = r => Math.PI / (2 * z) + mechInv(alpha) - mechInv(Math.acos(Math.min(1, rb / r))) - bl / (2 * rp);
+  if (h(ra) < 0.03) { let lo = rp, hi = ra; for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (h(mid) > 0.03) lo = mid; else hi = mid; } ra = lo; }
+  const rS = Math.max(rb, rf), th = [], rr = [], push = (a, r) => { th.push(a); rr.push(r); }, S = 7;
+  for (let t = 0; t < z; t++) {
+    const c = t * tau, hs = h(rS), he = h(ra);
+    push(c - hs, rf);
+    for (let i = 0; i <= S; i++) { const r = rS + (ra - rS) * i / S; push(c - h(r), r); }
+    for (let i = 1; i <= 2; i++) push(c - he + 2 * he * i / 3, ra);
+    for (let i = S; i >= 0; i--) { const r = rS + (ra - rS) * i / S; push(c + h(r), r); }
+    push(c + hs, rf);
+    const nx = c + tau - h(rS), g = nx - (c + hs);
+    for (let i = 1; i <= 2; i++) push(c + hs + g * i / 3, rf);
+  }
+  // убираем совпавшие по углу точки
+  const T = [], R = []; for (let i = 0; i < th.length; i++) { let a = th[i]; if (T.length && a <= T[T.length - 1] + 1e-6) a = T[T.length - 1] + 1e-6; T.push(a); R.push(rr[i]); }   // радиальные отрезки — почти вертикальные, угол строго растёт
+  return { th:T, r:R, rp, ra, rf, rb };
+}
+// p: {z, mn, alpha(°), beta(°, со знаком: + правая), w, bore, hub, hubD, bl, chevron}
+function mechGear(p){
+  const beta = p.beta * Math.PI / 180, mt = p.mn / Math.cos(beta || 0), at = Math.atan(Math.tan(p.alpha * Math.PI / 180) / Math.cos(beta || 0));
+  const G = mechGearProfile(p.z, mt, at, p.bl), rp = G.rp, tw = p.w * Math.tan(beta) / rp, th = G.th;
+  const bore = p.bore > 0 ? mechCirc(th.length, p.bore / 2) : null, layers = [];
+  const segs = p.chevron && beta ? 2 : 1, per = Math.max(1, Math.ceil(Math.abs(tw) / segs / (6 * Math.PI / 180)));
+  for (let s = 0; s <= segs * per; s++) {
+    const u = s / (segs * per), z = u * p.w, ph = segs === 2 ? (u <= 0.5 ? u * 2 : (1 - u) * 2) : u;
+    if (s > 0 && s < segs * per && !beta) continue;
+    layers.push({ z, rot:tw * ph, outer:G.r, inner:bore });
+  }
+  if (p.hub > 0) { const hr = mechCirc(th.length, Math.max(p.hubD / 2, (p.bore || 0) / 2 + 1)); layers.push({ z:p.w, rot:0, outer:hr, inner:bore }, { z:p.w + p.hub, rot:0, outer:hr, inner:bore }); }
+  return { pos:mechStack(th, layers), rp, ra:G.ra, rf:G.rf, mt, a1:null };
+}
+
+/* ---- метрическая резьба ---- */
+const MECH_M = { // d: [шаг, гайка S, гайка m, головка шестигр. k, головка ЦГ D, k, шестигранник под ключ, шайба d, D, s]
+  M2:[0.4, 4, 1.6, 1.4, 3.8, 2, 1.5, 2.2, 5, 0.3], 'M2.5':[0.45, 5, 2, 1.7, 4.5, 2.5, 2, 2.7, 6, 0.5], M3:[0.5, 5.5, 2.4, 2, 5.5, 3, 2.5, 3.2, 7, 0.5], M4:[0.7, 7, 3.2, 2.8, 7, 4, 3, 4.3, 9, 0.8],
+  M5:[0.8, 8, 4.7, 3.5, 8.5, 5, 4, 5.3, 10, 1], M6:[1, 10, 5.2, 4, 10, 6, 5, 6.4, 12, 1.6], M8:[1.25, 13, 6.8, 5.3, 13, 8, 6, 8.4, 16, 1.6], M10:[1.5, 16, 8.4, 6.4, 16, 10, 8, 10.5, 20, 2],
+  M12:[1.75, 18, 10.8, 7.5, 18, 12, 10, 13, 24, 2.5], M16:[2, 24, 14.8, 10, 24, 16, 14, 17, 30, 3], M20:[2.5, 30, 18, 12.5, 30, 20, 17, 21, 37, 3] };
+const mechDia = s => parseFloat(String(s).replace('M', ''));
+function mechThreadF(P, Rmaj, depth){
+  const w = depth * Math.tan(Math.PI / 6), flat = Math.max(0.02 * P, (P - 2 * w) / 2), sc = P / (2 * w + 2 * flat), W = w * sc, Fl = flat * sc, Rm = Rmaj - depth;
+  return u => { u = ((u % P) + P) % P; if (u < Fl) return Rmaj; if (u < Fl + W) return Rmaj - depth * (u - Fl) / W; if (u < Fl + W + Fl) return Rm; return Rm + depth * (u - 2 * Fl - W) / W; };
+}
+// радиусы резьбового контура на углах th (r0(θ) = f(−Pθ/2π)); слой на высоте z поворачивается на 2πz/P
+const mechThreadR = (th, P, Rmaj, depth, add = 0) => { const f = mechThreadF(P, Rmaj, depth); return th.map(a => f(-P * a / (2 * Math.PI)) + add); };
+// слои резьбового участка z0..z1; tip: 'bottom'|'top'|'both' — фаска-заход; o.inner — внутренний контур (не вращается); o.rotOuter=false → внешний контур не вращается (внутренняя резьба)
+function mechThreadLayers(th, P, Rmaj, depth, z0, z1, o = {}){
+  const base = mechThreadR(th, P, Rmaj, depth, o.add || 0), turns = Math.max(0.01, (z1 - z0) / P), N = th.length, minor = Rmaj - depth;
+  let spt = 20; while (spt > 8 && turns * spt * N * 2 > 60000) spt--;
+  const n = Math.max(1, Math.ceil(turns * spt)), out = [];
+  for (let k = 0; k <= n; k++) {
+    const z = z0 + (z1 - z0) * k / n; let r = base;
+    const db = z - z0, dt = z1 - z;
+    const dEnd = Math.min(o.tip === 'bottom' || o.tip === 'both' ? db : 1e9, o.tip === 'top' || o.tip === 'both' ? dt : 1e9);
+    if (dEnd < depth * 1.3) { const cap = minor - 0.05 + dEnd; r = base.map(x => Math.min(x, cap)); }
+    const rot = 2 * Math.PI * (z - z0) / P;
+    out.push(o.internal ? { z, rot:0, irot:rot, outer:o.outer, inner:r } : { z, rot, irot:0, outer:r, inner:o.inner || null });
+  }
+  return out;
+}
+const mechDepth = P => 0.6134 * P;
+const mechAt = (th, f) => th.map(f);
+
+// болт. p: {d:'M5', L, head:'hex'|'cap'|'pan'|'csk'|'none', headDown, P(0 — стандартный), simple}
+function mechBolt(p){
+  const T = MECH_M[p.d], d = mechDia(p.d), P = p.P > 0 ? p.P : T[0], R = d / 2, dep = mechDepth(P), simple = !!p.simple;
+  const N = simple ? 48 : (p.L / P > 40 ? 60 : 72), th = mechTh(N), note = [];
+  let head = p.head, k = 0, outerAt = null, sock = null, sd = 0;
+  if (head === 'hex') { k = T[3]; const h = mechHexR(th, T[1]); outerAt = () => h; }
+  else if (head === 'cap') { k = T[5]; const c = mechCirc(N, T[4] / 2); outerAt = () => c; sd = k * 0.6; }
+  else if (head === 'csk') { k = d * 0.5; outerAt = u => mechCirc(N, R + k * u); sd = k * 0.75; }
+  else if (head === 'pan') { k = d * 0.6; const Rh = d * 0.9; outerAt = u => mechCirc(N, Rh * Math.sqrt(1 - 0.55 * u * u)); sd = k * 0.55; }
+  const hasHead = head !== 'none' && k > 0, down = hasHead && !!p.headDown && ['hex', 'cap', 'csk'].includes(head);
+  if (hasHead && sd > 0 && !down) { const sk = mechHexR(th, T[6]), top = outerAt(1); if (Math.min(...top) > Math.max(...sk) + 0.4) sock = sk; else note.push('гнездо под ключ не поместилось'); }
+  else if (down && sd > 0) note.push('головка внизу — гнездо не делается');
+  // слои головки (u от 0 у стержня до 1 у торца)
+  const hl = [];
+  if (hasHead) {
+    let us = head === 'pan' ? [0, 1 / 8, 2 / 8, 3 / 8, 4 / 8, 5 / 8, 6 / 8, 7 / 8, 1] : [0, 1];
+    const us0 = sock ? 1 - sd / k : 2;
+    us = [...new Set([...us, ...(sock ? [us0] : [])])].sort((a, b) => a - b);
+    for (const u of us) {
+      const o = outerAt(u);
+      if (sock && Math.abs(u - us0) < 1e-9) hl.push({ u, outer:o, inner:null }, { u, outer:o, inner:sock });
+      else hl.push({ u, outer:o, inner: sock && u > us0 ? sock : null });
+    }
+  }
+  const layers = [], push = (z, l) => layers.push({ z, rot:0, ...l });
+  if (down) {                              // головка внизу: u от 1 к 0 → z растёт
+    for (let i = hl.length - 1; i >= 0; i--) push((1 - hl[i].u) * k, { outer:hl[i].outer, inner:null });
+    if (simple) { const r = mechCirc(N, R - dep * 0.35); layers.push({ z:k, rot:0, outer:r, inner:null }, { z:k + p.L, rot:0, outer:r, inner:null }); }
+    else layers.push(...mechThreadLayers(th, P, R, dep, k, k + p.L, { tip:'top' }));
+  } else {
+    if (simple) { const r = mechCirc(N, R - dep * 0.35); layers.push({ z:0, rot:0, outer:r, inner:null }, { z:p.L, rot:0, outer:r, inner:null }); }
+    else layers.push(...mechThreadLayers(th, P, R, dep, 0, p.L, { tip: hasHead ? 'bottom' : 'both' }));
+    const rotEnd = layers[layers.length - 1].rot;   // головка повёрнута как конец резьбы — полоса-ступенька не перекручивается
+    for (const l of hl) push(p.L + l.u * k, { outer:l.outer, inner:l.inner, rot:rotEnd });
+  }
+  return { pos:mechStack(th, layers), P, note, k:hasHead ? k : 0 };
+}
+// гайка. p: {d, P, AF(0), t(0), cl}
+function mechNut(p){
+  const T = MECH_M[p.d], d = mechDia(p.d), P = p.P > 0 ? p.P : T[0], R = d / 2, dep = mechDepth(P), th = mechTh(96), AF = p.AF > 0 ? p.AF : T[1], t = p.t > 0 ? p.t : T[2];
+  const layers = mechThreadLayers(th, P, R, dep, 0, t, { internal:true, outer:mechHexR(th, AF), add:p.cl });
+  return { pos:mechStack(th, layers), AF, t, P };
+}
+// шайба
+function mechWasher(p){ const T = MECH_M[p.d], th = mechTh(96), s = p.s > 0 ? p.s : T[9];
+  return { pos:mechStack(th, [{ z:0, rot:0, outer:mechCirc(96, T[8] / 2), inner:mechCirc(96, T[7] / 2 + p.cl) }, { z:s, rot:0, outer:mechCirc(96, T[8] / 2), inner:mechCirc(96, T[7] / 2 + p.cl) }]), s }; }
+// труба: kind 'outer' (наружная резьба) | 'inner' (муфта с внутренней). p: {D (наружная резьба или внутренняя), P, L, bore, wall, cl}
+function mechTube(p){
+  const th = mechTh(p.L / p.P > 40 ? 72 : 96), dep = mechDepth(p.P), R = p.D / 2;
+  if (p.kind === 'inner') { const Ro = R + p.wall + dep; return { pos:mechStack(th, mechThreadLayers(th, p.P, R, dep, 0, p.L, { internal:true, outer:mechCirc(th.length, Ro), add:p.cl })) }; }
+  return { pos:mechStack(th, mechThreadLayers(th, p.P, R, dep, 0, p.L, { tip:'both', inner:mechCirc(th.length, p.bore / 2) })) };
+}
+// банка с резьбовой горловиной и крышка (крышка уже перевёрнута для печати: донышко вниз)
+function mechJar(p){
+  const th = mechTh(96), P = p.P, dep = mechDepth(P), Rb = p.D / 2, Rm = Rb - 0.6, ri = Rm - dep - 1.2, fl = p.floor, Ln = p.neck, cl = p.cl;
+  if (ri < 3) return { err:'Банка слишком узкая для такой резьбы: увеличьте диаметр или уменьшите шаг' };
+  const Hb = p.H - Ln, ci = mechCirc(96, ri), cb = mechCirc(96, Rb);
+  const jar = [{ z:0, rot:0, outer:cb, inner:null }, { z:fl, rot:0, outer:cb, inner:null }, { z:fl, rot:0, outer:cb, inner:ci }, { z:Hb, rot:0, outer:cb, inner:ci }, ...mechThreadLayers(th, P, Rm, dep, Hb, p.H, { tip:'top', inner:ci })];
+  const top = 2, zin = Ln + 0.8, Hl = zin + top;
+  const inner = mechThreadLayers(th, P, Rm, dep, 0, zin, { internal:true, outer:cb, add:cl });
+  const lidL = [...inner, { z:zin, rot:0, outer:cb, inner:null }, { z:Hl, rot:0, outer:cb, inner:null }];
+  const lp = mechStack(th, lidL);
+  for (let i = 0; i < lp.length; i += 3) { lp[i + 1] = -lp[i + 1]; lp[i + 2] = Hl - lp[i + 2]; }       // поворот на 180° вокруг X: резьба остаётся правой
+  return { jar:mechStack(th, jar), lid:lp, ri, Rm, Hl };
+}
+// заклёпка с шляпкой-куполом
+function mechRivet(p){
+  const th = mechTh(64), R = p.d / 2, Rh = p.headD / 2, layers = [], n = 8, c = mechCirc(64, R), hole = p.bore > 0 ? mechCirc(64, p.bore / 2) : null;
+  layers.push({ z:0, rot:0, outer:c, inner:hole }, { z:p.L, rot:0, outer:c, inner:hole });
+  for (let i = 0; i <= n; i++) { const u = i / n; layers.push({ z:p.L + p.headH * u * 0.999, rot:0, outer:mechCirc(64, Math.max(R * 0.9, Rh * Math.sqrt(1 - 0.8 * u * u))), inner:hole }); }
+  return { pos:mechStack(th, layers) };
+}
+// заготовки отверстий (основание z=0; верх — паз под головку/гайку; для вычитания)
+function mechCutter(p){
+  const th = mechTh(64), L = [], c = r => mechCirc(64, r), push = (z, o) => L.push({ z, rot:0, outer:o, inner:null });
+  if (p.kind === 'magnet') { push(0, c(p.D / 2 + p.fit)); push(p.depth + 0.5, c(p.D / 2 + p.fit)); }
+  else if (p.kind === 'nut') { const AF = p.AF + p.fit * 2, hx = mechHexR(th, AF / Math.cos(Math.PI / 6) * Math.cos(Math.PI / 6)); push(0, hx); push(p.depth + 0.5, hx); }
+  else { const T = MECH_M[p.d], d = mechDia(p.d), rh = d / 2 + p.fit, hk = p.pocket;
+    push(0, c(rh)); push(p.L, c(rh));
+    if (hk === 'cap') { const rp = T[4] / 2 + p.fit; push(p.L, c(rp)); push(p.L + T[5] + 0.5, c(rp)); }
+    else if (hk === 'hex') { const hx = mechHexR(th, T[1] + p.fit * 2); push(p.L, hx); push(p.L + T[3] + 0.5, hx); }
+    else if (hk === 'nuttrap') { const hx = mechHexR(th, T[1] + p.fit * 2); push(p.L, hx); push(p.L + T[2] + 0.5, hx); }
+    else if (hk === 'csk') { const k = d * 0.5; push(p.L, c(rh)); L.push({ z:p.L + k, rot:0, outer:c(d + p.fit + 0.2), inner:null }); push(p.L + k + 0.5, c(d + p.fit + 0.2)); }
+    else push(p.L + 0.5, c(rh));
+  }
+  return { pos:mechStack(th, L), h:L[L.length - 1].z };
+}
+
+/* ======================= Механика: шестерни, резьба, крепёж (интерфейс) ======================= */
+const MECH = { size:'M5', L:20, head:'hex', headDown:true, P:0, simple:false, cl:0.2, nutT:0, bolt:true, nut:true, washer:false,
+  z1:20, z2:30, mn:1.5, alpha:20, beta:0, hand:'r', chevron:false, w:8, bore:5, bore2:5, hub:0, hubD:0, bl:0.15,
+  tKind:'outer', tD:20, tP:2.5, tL:20, tBore:12, tWall:3, tCl:0.3,
+  jD:50, jH:60, jP:3, jNeck:12, jFloor:2, jCl:0.35, rD:3, rL:8, rHD:6, rHH:1.8, rBore:0,
+  hKind:'magnet', hSize:'M3', hD:6, hDepth:3, hFit:0.1, hDx:0, hDy:0, hCut:true };
+const MECH_SIZES = Object.keys(MECH_M);
+const MECH_COL = 0xb8bcc4;
+function mechSolid(pos, color, name, mat = 'metal'){            // ось детали — в начале координат, низ на z = 0
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(TOPO.smoothNormals(pos), 3));
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+  const m = buildMesh('solid', { geo:storeGeo(geo) }, color); m.name = name; if (mat) { m.userData.mat = mat; applyMat(m); } return m;
+}
+function mechPutAll(ms){                     // ставит детали в ряд справа от выбранной фигуры (или у центра стола)
+  const sb = selection.length ? selBox([...selection]) : null; let x = sb ? sb.max.x + 8 : 0; const y = sb ? (sb.min.y + sb.max.y) / 2 : 0;
+  for (const m of ms) { const bb = m.geometry.boundingBox; m.position.set(x - bb.min.x, y - (bb.min.y + bb.max.y) / 2, 0); x += bb.max.x - bb.min.x + 6; objects.add(m); }
+  setSelection(ms); commit();
+}
+const mechWarn = n => n > 100000 ? ` Много граней (${Math.round(n / 1000)} тыс.) — режим «гладкий стержень» быстрее` : '';
+
+/* ---- шестерни ---- */
+function mechGearCalc(v){
+  const beta = (v.hand === 'l' ? -1 : 1) * v.beta, b = Math.abs(beta) * Math.PI / 180, mt = v.mn / Math.cos(b), a = (z) => mt * z / 2;
+  const rf = z => Math.max(a(z) - 1.25 * mt, a(z) * 0.35);
+  if (!(v.z1 >= 6 && v.z1 <= 100)) return { err:'Зубьев должно быть от 6 до 100' };
+  if (v.z2 && !(v.z2 >= 6 && v.z2 <= 100)) return { err:'Зубьев второй шестерни — от 6 до 100 (0 — без пары)' };
+  if (!(v.mn >= 0.4 && v.mn <= 10)) return { err:'Модуль — от 0,4 до 10 мм' };
+  if (v.beta > 45) return { err:'Угол наклона зубьев — до 45°' };
+  for (const [z, bore, n] of [[v.z1, v.bore, 'первой'], ...(v.z2 ? [[v.z2, v.bore2, 'второй']] : [])]) if (bore > 0 && rf(z) * 2 - bore < 1.6) return { err:`Отверстие ${bore} мм слишком большое для ${n} шестерни: до впадин останется меньше 0,8 мм` };
+  return { mt, beta, rp1:a(v.z1), ra1:a(v.z1) + mt, center: v.z2 ? mt * (v.z1 + v.z2) / 2 : 0, ratio: v.z2 ? v.z2 / v.z1 : 0, rf1:rf(v.z1) };
+}
+function mechGearInfo(v){
+  const c = mechGearCalc(v); if (c.err) return '⚠ ' + c.err;
+  return `⌀ делит. ${r2(c.rp1 * 2)} мм, ⌀ вершин ${r2(c.ra1 * 2)}` + (v.z2 ? ` · межосевое ${r2(c.center)} мм · передаточное 1 : ${r2(c.ratio)}` : '') + (v.z1 < 12 ? ' · мало зубьев — ножки подрезаны' : '');
+}
+async function mechGearDo(v){
+  Object.assign(MECH, v); const c = mechGearCalc(v); if (c.err) return c.err;
+  return bldBusy(async () => {
+    const mk = (z, bore, beta, name) => { const g = mechGear({ z, mn:v.mn, alpha:v.alpha, beta, w:v.w, bore, hub:v.hub, hubD: v.hubD || (bore + 8), bl:v.bl, chevron:v.chevron }); return mechSolid(g.pos, MECH_COL, name); };
+    const g1 = mk(v.z1, v.bore, c.beta, `Шестерня ${v.z1} зуб.`), ms = [g1];
+    if (v.z2) { const g2 = mk(v.z2, v.bore2, -c.beta, `Шестерня ${v.z2} зуб.`); ms.push(g2); }
+    const sb = selection.length ? selBox([...selection]) : null, y0 = sb ? (sb.min.y + sb.max.y) / 2 : 0;
+    const tw = Math.max(0, ...ms.map(m => m.geometry.boundingBox.max.x)), x0 = (sb ? sb.max.x + 8 : 0) + g1.geometry.boundingBox.max.x;
+    g1.position.set(x0, y0, 0); objects.add(g1);
+    if (v.z2) { const g2 = ms[1]; g2.position.set(x0 + c.center, y0, 0); g2.rotation.z = Math.PI - Math.PI / v.z2; objects.add(g2); }
+    void tw; setSelection(ms); commit();
+    return (v.z2 ? 'Пара шестерён поставлена зацеплением (межосевое ' + r2(c.center) + ' мм, зазор ' + v.bl + ' мм). Вторая шестерня повёрнута так, чтобы зубья входили во впадины' : 'Шестерня поставлена') + (v.beta ? `. Зубья наклонены на ${v.beta}°` + (v.z2 ? ' (вторая — в обратную сторону)' : '') : '');
+  });
+}
+
+/* ---- болт, гайка, шайба ---- */
+async function mechFastDo(v){
+  Object.assign(MECH, v); if (!v.bolt && !v.nut && !v.washer) return 'Отметьте, что делать: болт, гайку или шайбу';
+  if (!(v.L >= 2 && v.L <= 200)) return 'Длина болта — от 2 до 200 мм';
+  return bldBusy(async () => {
+    const ms = [], notes = []; let tris = 0;
+    if (v.bolt) { const b = mechBolt({ d:v.size, L:v.L, head:v.head, headDown:v.headDown, P:v.P, simple:v.simple }); tris += b.pos.length / 9; notes.push(...b.note); ms.push(mechSolid(b.pos, MECH_COL, `Болт ${v.size}×${v.L}`)); }
+    if (v.nut) { const n = mechNut({ d:v.size, P:v.P, cl:v.cl, t:v.nutT }); tris += n.pos.length / 9; ms.push(mechSolid(n.pos, MECH_COL, `Гайка ${v.size}`)); }
+    if (v.washer) { const w = mechWasher({ d:v.size, cl:v.cl }); ms.push(mechSolid(w.pos, MECH_COL, `Шайба ${v.size}`)); }
+    mechPutAll(ms);
+    return `${ms.map(m => m.name).join(', ')} готов${ms.length > 1 ? 'ы' : ''}. Зазор резьбы гайки ${v.cl} мм${notes.length ? '. ' + notes.join('; ') : ''}.` + mechWarn(tris);
+  });
+}
+function mechFastInfo(v){
+  const T = MECH_M[v.size]; if (!T) return ''; const P = v.P > 0 ? v.P : T[0];
+  return `${v.size}: шаг ${P} мм · гайка ${T[1]}×${T[2]} мм · головка: шестигр. ${T[1]}/${T[3]}, ЦГ ⌀${T[4]}/${T[5]} · ключ ${T[6]} мм` + (P < 0.7 && !v.simple && v.L > 25 ? ' · тонкая резьба на длинном болте даст много граней' : '');
+}
+
+/* ---- труба / муфта ---- */
+async function mechTubeDo(v){
+  Object.assign(MECH, { tKind:v.kind, tD:v.D, tP:v.P, tL:v.L, tBore:v.bore, tWall:v.wall, tCl:v.cl }); const inner = v.kind === 'inner';
+  if (!(v.D >= 6 && v.P >= 0.5 && v.L >= 3)) return 'Диаметр от 6 мм, шаг от 0,5 мм, длина от 3 мм';
+  if (!inner && v.bore > 0 && (v.D / 2 - mechDepth(v.P) - v.bore / 2) < 0.8) return 'Отверстие слишком большое: стенка под резьбой тоньше 0,8 мм';
+  return bldBusy(async () => { const t = mechTube({ kind:v.kind, D:v.D, P:v.P, L:v.L, bore:v.bore, wall:v.wall, cl:v.cl }); const m = mechSolid(t.pos, MECH_COL, inner ? `Муфта M${v.D}×${v.P}` : `Труба с резьбой M${v.D}×${v.P}`); mechPutAll([m]);
+    return (inner ? `Муфта: внутренняя резьба ⌀${v.D} мм, шаг ${v.P} мм, зазор ${v.cl} мм — подходит к трубе с тем же ⌀ и шагом` : `Труба: наружная резьба ⌀${v.D} мм, шаг ${v.P} мм`) + mechWarn(t.pos.length / 9); });
+}
+/* ---- банка с крышкой ---- */
+async function mechJarDo(v){
+  Object.assign(MECH, { jD:v.D, jH:v.H, jP:v.P, jNeck:v.neck, jFloor:v.floor, jCl:v.cl }); if (!(v.D >= 20 && v.H > v.neck + 5 && v.neck >= 4)) return 'Диаметр от 20 мм, высота больше горловины, горловина от 4 мм';
+  return bldBusy(async () => { const J = mechJar({ D:v.D, H:v.H, P:v.P, floor:v.floor, neck:v.neck, cl:v.cl }); if (J.err) return J.err;
+    const a = mechSolid(J.jar, MECH_COL, `Банка ⌀${v.D}×${v.H}`, null), b = mechSolid(J.lid, MECH_COL, `Крышка банки ⌀${v.D}`, null); mechPutAll([a, b]);
+    return `Банка и крышка (резьба шаг ${v.P} мм, зазор ${v.cl} мм). Крышка уже лежит донышком вниз для печати; внутренний ⌀ банки ${r2(J.ri * 2)} мм`; });
+}
+/* ---- заклёпка ---- */
+async function mechRivetDo(v){
+  Object.assign(MECH, { rD:v.d, rL:v.L, rHD:v.hd, rHH:v.hh, rBore:v.bore }); if (!(v.d >= 1 && v.L >= 1 && v.hd > v.d)) return 'Шляпка должна быть шире стержня';
+  return bldBusy(async () => { const r = mechRivet({ d:v.d, L:v.L, headD:v.hd, headH:v.hh, bore:v.bore }); mechPutAll([mechSolid(r.pos, MECH_COL, `Заклёпка ⌀${v.d}×${v.L}`)]); return `Заклёпка ⌀${v.d}×${v.L} мм, шляпка ⌀${v.hd} мм`; });
+}
+/* ---- отверстия под магнит / гайку / винт ---- */
+function mechHoleParams(v){
+  const T = MECH_M[v.size];
+  if (v.kind === 'magnet') return { kind:'magnet', D:v.D, depth:v.depth, fit:v.fit };
+  if (v.kind === 'nut') return { kind:'nut', AF:T[1], depth:T[2] + 0.4, fit:v.fit };
+  return { kind:'bolt', d:v.size, L:v.depth, fit:v.fit, pocket:{ bolt:'none', cap:'cap', hex:'hex', csk:'csk', nuttrap:'nuttrap' }[v.kind] };
+}
+async function mechHoleDo(v){
+  Object.assign(MECH, { hKind:v.kind, hSize:v.size, hD:v.D, hDepth:v.depth, hFit:v.fit, hDx:v.dx, hDy:v.dy, hCut:v.cut });
+  if (!(v.depth > 0.5)) return 'Глубина должна быть больше нуля';
+  return bldBusy(async () => {
+    const C = mechCutter(mechHoleParams(v)), tool = mechSolid(C.pos, 0xff6b6b, 'Отверстие', null), sel = selection.length ? [...selection] : [];
+    const names = { magnet:'под магнит', nut:'под гайку', bolt:'под винт', cap:'под винт с головкой', hex:'под болт', csk:'под потайной винт', nuttrap:'под винт и гайку' };
+    tool.name = 'Отверстие ' + names[v.kind];
+    if (!sel.length) { objects.add(tool); setSelection([tool]); commit(); return 'Заготовка отверстия поставлена. Подвиньте её в нужное место и вычтите («Вычитание»)'; }
+    const b = selBox(sel), c = b.getCenter(new THREE.Vector3()); tool.position.set(c.x + v.dx, c.y + v.dy, b.max.z - (C.h - 0.5)); tool.updateMatrixWorld(true);
+    if (!v.cut) { objects.add(tool); setSelection([tool]); commit(); return 'Заготовка поставлена на верхнюю грань выбранной фигуры. Подвиньте и вычтите («Вычитание»)'; }
+    const res = await boolOp('sub', sel[0], [tool]); if (!res) return 'Вычитание не удалось. Поставьте заготовку вручную (снимите «Сразу вырезать»)';
+    res.name = sel[0].name; bldReplace([sel[0]], [res]);
+    return `Вырезано отверстие ${names[v.kind]} в верхней грани фигуры (центр ${v.dx >= 0 ? '+' : ''}${v.dx}, ${v.dy >= 0 ? '+' : ''}${v.dy} мм), зазор посадки ${v.fit} мм`;
+  });
+}
+
+/* ---- окна ---- */
+const mSel = (o, v) => o.map(x => Array.isArray(x) ? x : [x, x]);
+function mechGearDialog(){
+  bldDlg('Шестерня и пара шестерён', [
+    { k:'num', id:'z1', l:'Зубьев (первая)', v:MECH.z1, s:1, u:'шт' }, { k:'num', id:'z2', l:'Зубьев второй (0 — без пары)', v:MECH.z2, s:1, u:'шт' },
+    { k:'num', id:'mn', l:'Модуль', v:MECH.mn, s:0.25, u:'мм' }, { k:'num', id:'alpha', l:'Угол зацепления', v:MECH.alpha, s:0.5, u:'°' },
+    { k:'num', id:'beta', l:'Угол наклона зубьев (0 — прямые)', v:MECH.beta, s:1, u:'°' }, { k:'sel', id:'hand', l:'Направление наклона первой', v:MECH.hand, o:[['r', 'Правое'], ['l', 'Левое']] },
+    { k:'chk', id:'chevron', l:'Шевронные (ёлочка) — нет осевой силы', v:MECH.chevron },
+    { k:'num', id:'w', l:'Ширина', v:MECH.w, s:0.5, u:'мм' }, { k:'num', id:'bore', l:'Отверстие первой', v:MECH.bore, s:0.5, u:'мм' }, { k:'num', id:'bore2', l:'Отверстие второй', v:MECH.bore2, s:0.5, u:'мм' },
+    { k:'num', id:'hub', l:'Ступица: высота (0 — нет)', v:MECH.hub, s:0.5, u:'мм' }, { k:'num', id:'bl', l:'Боковой зазор зубьев', v:MECH.bl, s:0.05, u:'мм' }],
+    'Поставить', v => { v.z1 = Math.round(v.z1); v.z2 = Math.round(v.z2 || 0); v.beta = v.beta || 0; return mechGearDo(v); },
+    'Для печати FDM зазор 0,15–0,25 мм, для смолы 0,05–0,1. Вторая шестерня ставится сразу на правильное межосевое расстояние и в нужной фазе', v => mechGearInfo({ ...MECH, ...v }));
+}
+function mechFastDialog(){
+  bldDlg('Болт, гайка, шайба', [
+    { k:'sel', id:'size', l:'Размер резьбы', v:MECH.size, o:mSel(MECH_SIZES) }, { k:'num', id:'L', l:'Длина болта', v:MECH.L, s:1, u:'мм' },
+    { k:'sel', id:'head', l:'Головка', v:MECH.head, o:[['hex', 'Шестигранная'], ['cap', 'Цилиндрическая с шестигранным гнездом'], ['pan', 'Полукруглая с гнездом'], ['csk', 'Потайная с гнездом'], ['none', 'Без головки (шпилька)']] },
+    { k:'chk', id:'headDown', l:'Головка внизу (печать без опор)', v:MECH.headDown },
+    { k:'chk', id:'bolt', l:'Болт', v:MECH.bolt }, { k:'chk', id:'nut', l:'Гайка', v:MECH.nut }, { k:'chk', id:'washer', l:'Шайба', v:MECH.washer },
+    { k:'num', id:'P', l:'Шаг резьбы (0 — стандартный)', v:MECH.P, s:0.05, u:'мм' }, { k:'num', id:'cl', l:'Зазор резьбы гайки', v:MECH.cl, s:0.05, u:'мм' }, { k:'num', id:'nutT', l:'Толщина гайки (0 — стандарт)', v:MECH.nutT, s:0.5, u:'мм' },
+    { k:'chk', id:'simple', l:'Гладкий стержень вместо резьбы (быстро, мало граней)', v:MECH.simple }],
+    'Сделать', v => { v.P = v.P || 0; return mechFastDo(v); }, 'Метрическая резьба, правая. Зазор 0,15–0,25 мм на сторону подходит для FDM. Тонкая резьба меньше M4 на принтере 0,4 мм не напечатается', v => mechFastInfo({ ...MECH, ...v }));
+}
+function mechTubeDialog(){
+  bldDlg('Труба или муфта с резьбой', [
+    { k:'sel', id:'kind', l:'Тип', v:MECH.tKind, o:[['outer', 'Труба с наружной резьбой'], ['inner', 'Муфта с внутренней резьбой']] },
+    { k:'num', id:'D', l:'Диаметр резьбы', v:MECH.tD, s:1, u:'мм' }, { k:'num', id:'P', l:'Шаг резьбы', v:MECH.tP, s:0.25, u:'мм' }, { k:'num', id:'L', l:'Длина', v:MECH.tL, s:1, u:'мм' },
+    { k:'num', id:'bore', l:'Отверстие трубы', v:MECH.tBore, s:1, u:'мм' }, { k:'num', id:'wall', l:'Стенка муфты', v:MECH.tWall, s:0.5, u:'мм' }, { k:'num', id:'cl', l:'Зазор резьбы муфты', v:MECH.tCl, s:0.05, u:'мм' }],
+    'Сделать', v => { v.tKind = v.kind; return mechTubeDo(v); }, 'Для пары «труба + муфта» сделайте обе детали с одним диаметром и шагом. Для печати берите шаг от 2 мм');
+}
+function mechJarDialog(){
+  bldDlg('Банка с крышкой', [
+    { k:'num', id:'D', l:'Диаметр банки', v:MECH.jD, s:1, u:'мм' }, { k:'num', id:'H', l:'Высота', v:MECH.jH, s:1, u:'мм' }, { k:'num', id:'P', l:'Шаг резьбы', v:MECH.jP, s:0.25, u:'мм' },
+    { k:'num', id:'neck', l:'Длина резьбы', v:MECH.jNeck, s:1, u:'мм' }, { k:'num', id:'floor', l:'Дно', v:MECH.jFloor, s:0.5, u:'мм' }, { k:'num', id:'cl', l:'Зазор резьбы', v:MECH.jCl, s:0.05, u:'мм' }],
+    'Сделать', v => mechJarDo(v), 'Банка стоит на донышке, крышка лежит донышком вниз. Стенки под резьбой получаются толстыми (~3–4 мм) — это нужно для прочности');
+}
+function mechRivetDialog(){
+  bldDlg('Заклёпка', [{ k:'num', id:'d', l:'Диаметр стержня', v:MECH.rD, s:0.5, u:'мм' }, { k:'num', id:'L', l:'Длина стержня', v:MECH.rL, s:0.5, u:'мм' }, { k:'num', id:'hd', l:'Диаметр шляпки', v:MECH.rHD, s:0.5, u:'мм' }, { k:'num', id:'hh', l:'Высота шляпки', v:MECH.rHH, s:0.2, u:'мм' }, { k:'num', id:'bore', l:'Отверстие в стержне (0 — нет)', v:MECH.rBore, s:0.5, u:'мм' }],
+    'Сделать', v => mechRivetDo(v), 'Отверстие в стенке под такую заклёпку делайте на 0,2 мм шире');
+}
+function mechHoleDialog(){
+  bldDlg('Отверстие: магнит, гайка, винт', [
+    { k:'sel', id:'kind', l:'Что вырезать', v:MECH.hKind, o:[['magnet', 'Гнездо под магнит-таблетку'], ['nut', 'Гнездо под гайку (шестигранник)'], ['bolt', 'Отверстие под винт (сквозное)'], ['cap', 'Под винт с головкой (цилиндр. карман)'], ['hex', 'Под шестигранный болт (карман)'], ['csk', 'Под потайной винт (конус)'], ['nuttrap', 'Под винт + карман под гайку']] },
+    { k:'sel', id:'size', l:'Размер (гайка/винт)', v:MECH.hSize, o:mSel(MECH_SIZES) }, { k:'num', id:'D', l:'Магнит: диаметр', v:MECH.hD, s:0.5, u:'мм' },
+    { k:'num', id:'depth', l:'Глубина / длина отверстия', v:MECH.hDepth, s:0.5, u:'мм' }, { k:'num', id:'fit', l:'Запас на посадку (на сторону)', v:MECH.hFit, s:0.05, u:'мм' },
+    { k:'num', id:'dx', l:'Сдвиг по X от центра', v:MECH.hDx, s:1, u:'мм', min:-1000 }, { k:'num', id:'dy', l:'Сдвиг по Y от центра', v:MECH.hDy, s:1, u:'мм', min:-1000 },
+    { k:'chk', id:'cut', l:'Сразу вырезать в выбранной фигуре (по верхней грани)', v:MECH.hCut }],
+    'Сделать', v => { v.fit = Number.isFinite(v.fit) ? v.fit : 0.1; v.dx = v.dx || 0; v.dy = v.dy || 0; return mechHoleDo(v); }, 'Для магнита запас 0,1–0,15 мм на сторону держит плотно; для гайки 0,1–0,2 мм. «Глубина» для винтов — длина сквозной части без кармана');
+}
+const MECH_MENU = [
+  { label:'Шестерня и пара шестерён…', action:() => mechGearDialog() },
+  { label:'Болт, гайка, шайба…', action:() => mechFastDialog() },
+  { label:'Труба или муфта с резьбой…', action:() => mechTubeDialog() },
+  { label:'Банка с крышкой…', action:() => mechJarDialog() },
+  { label:'Заклёпка…', action:() => mechRivetDialog() },
+  { label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog() }];
+
 /* ======================= Заготовки, подставка, штифты, разрез, опоры, полость ======================= */
 PRIM.frustum = { name:'Усечённый конус', params:[['r','Радиус низа',1],['r2','Радиус верха',0.3],['h','Высота',5]],
   geo: p => new THREE.CylinderGeometry(p.r2, p.r, p.h, 16).rotateX(Math.PI / 2).translate(0, 0, p.h / 2) };
@@ -5799,13 +6171,14 @@ function bldWalls(thr){
 }
 
 /* ---- окна для рабочего стола ---- */
-function bldDlg(title, fields, ok, go, info){
+function bldDlg(title, fields, ok, go, info, infoFn){
   cancelModes(); closeMenu();
   const body = fields.map(f => f.k === 'sel' ? `<label class="mfield"><span>${f.l}</span><select id="bf_${f.id}">${f.o.map(([v, t]) => `<option value="${v}"${v == f.v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`
     : f.k === 'chk' ? `<label class="mchk"><input type="checkbox" id="bf_${f.id}"${f.v ? ' checked' : ''}> ${f.l}</label>`
     : f.k === 'txt' ? `<label class="mfield"><span>${f.l}</span><input id="bf_${f.id}" type="text" value="${esc(f.v)}"></label>`
-    : `<label class="mfield"><span>${f.l}</span><input id="bf_${f.id}" type="number" step="${f.s || 0.1}" min="${f.min ?? 0}" value="${f.v}"><em>${f.u || ''}</em></label>`).join('') + (info ? `<div class="minfo"><span>${info}</span></div>` : '');
-  showModal({ title, body, buttons:[{ label:ok, primary:true, action:() => {
+    : `<label class="mfield"><span>${f.l}</span><input id="bf_${f.id}" type="number" step="${f.s || 0.1}" min="${f.min ?? 0}" value="${f.v}"><em>${f.u || ''}</em></label>`).join('') + (info || infoFn ? `<div class="minfo"><span>${info || ''}</span>${infoFn ? '<br><b id="bf_live"></b>' : ''}</div>` : '');
+  const readV = () => { const v = {}; for (const f of fields) { const e = modalEl.querySelector('#bf_' + f.id); v[f.id] = f.k === 'chk' ? e.checked : f.k === 'sel' || f.k === 'txt' ? e.value : parseFloat(e.value); } return v; };
+  showModal({ title, body, onOpen: infoFn ? () => { const upd = () => { try { modalEl.querySelector('#bf_live').textContent = infoFn(readV()); } catch (e) { /* поля ещё пустые */ } }; for (const f of fields) { const e = modalEl.querySelector('#bf_' + f.id); e.oninput = e.onchange = upd; } upd(); } : undefined, buttons:[{ label:ok, primary:true, action:() => {
     const v = {}; for (const f of fields) { const e = modalEl.querySelector('#bf_' + f.id); v[f.id] = f.k === 'chk' ? e.checked : f.k === 'sel' || f.k === 'txt' ? e.value : parseFloat(e.value); }
     closeModal(); Promise.resolve(go(v)).then(m => m && toast(m)); } }, { label:'Отмена', action:() => closeModal() }] });
 }
@@ -6048,6 +6421,7 @@ function ctxItems(e){
       'sep',
       one && { label:'Переименовать…', icon:'<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>', key:'F2', action:() => renameDialog(one) },
       { label:'Скрыть', icon:ICON.eyeOff, key:'Ctrl+H', action:() => hideSelected() },
+      { label:'Механика', icon:'<path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub:MECH_MENU },
       { label:'Детали и печать', icon:'<path d="M4 8l8-4 8 4v9l-8 4-8-4zM12 12v9M4 8l8 4 8-4"/>', sub:BLD_MENU },
       { label:'Печать на 3D-принтер…', icon:'<path d="M4 3h16v4H4zM8 7v4h8V7M10 11l2 3 2-3M5 21h14M7 17h10"/>', action:() => print3dDialog() },
       'sep',
@@ -6080,6 +6454,7 @@ function ctxItems(e){
     { label:'Отменить', icon:'<path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3"/>', key:'Ctrl+Z', disabled: hist.idx <= 0, action:() => undo() },
     { label:'Повторить', icon:'<path d="M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3"/>', key:'Ctrl+Y', disabled: hist.idx >= hist.stack.length - 1, action:() => redo() },
     'sep',
+    { label:'Механика', icon:'<path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>', sub:MECH_MENU },
     { label:'Детали и печать', icon:'<path d="M4 8l8-4 8 4v9l-8 4-8-4zM12 12v9M4 8l8 4 8-4"/>', sub:BLD_MENU },
     { label:'Печать на 3D-принтер…', icon:'<path d="M4 3h16v4H4zM8 7v4h8V7M10 11l2 3 2-3M5 21h14M7 17h10"/>', action:() => print3dDialog() },
     { label:'Печать на принтер…', icon:'<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M6 14h12v7H6z"/>', action:() => printDialog() },
@@ -6566,6 +6941,15 @@ function xrLayout(){
     L.push({ id:'nav:view', label:'◂ Вид', x:gx, y:586, w:XR_PW - gx * 2, h:64, small:true });
     return L;
   }
+  if (XR.page === 'mech' && !o) {
+    const b4 = (id, label, y, k, extra = {}) => L.push(Object.assign({ id, label, x:col(k), y, w:cw, h:72, small:true }, extra));
+    b4('mc:size', 'Резьба ' + MECH.size, 146, 0); b4('mc:L', 'Длина ' + MECH.L, 146, 1); b4('mc:z', 'Зубьев ' + MECH.z1, 146, 2); b4('mc:m', 'Модуль ' + MECH.mn, 146, 3);
+    b4('mc:bolt', 'Болт', 226, 0); b4('mc:nut', 'Гайка', 226, 1); b4('mc:washer', 'Шайба', 226, 2); b4('mc:rivet', 'Заклёпка', 226, 3);
+    b4('mc:gear', 'Шестерня', 306, 0); b4('mc:pair', 'Пара', 306, 1); b4('mc:beta', 'Наклон ' + MECH.beta + '°', 306, 2); b4('mc:tube', 'Труба', 306, 3);
+    b4('mc:jar', 'Банка', 386, 0); b4('mc:hmag', 'Отв. магнит', 386, 1, { disabled:!selection.length }); b4('mc:hnut', 'Отв. гайка', 386, 2, { disabled:!selection.length }); b4('mc:hbolt', 'Отв. винт', 386, 3, { disabled:!selection.length });
+    L.push({ id:'nav:prt', label:'◂ Печать', x:gx, y:480, w:XR_PW - gx * 2, h:64, small:true });
+    return L;
+  }
   if (XR.page === 'bld' && !o) {
     const b4 = (id, label, y, k, extra = {}) => L.push(Object.assign({ id, label, x:col(k), y, w:cw, h:72, small:true }, extra)), one = selection.length === 1, two = selection.length === 2, any = selection.length > 0;
     ['eye', 'earR', 'earP', 'horn', 'hornC', 'noseB', 'noseC', 'hand', 'arm', 'leg'].forEach((k, i) => b4('bd:p:' + k, BLD_PARTS[k].name, 146 + (i >> 2) * 80, i % 4, { active:BLD.part === k }));
@@ -6584,7 +6968,8 @@ function xrLayout(){
     L.push({ id:'pr:hv', label:'Высота ' + r2(h) + ' мм', x:col(2), y:256, w:cw * 2 + gap, h:96, small:true, disabled:true });
     [['−5', -5], ['−1', -1], ['+1', 1], ['+5', 5]].forEach(([l, v], i) => b4('pr:d:' + v, l, 366, i, { disabled:!h }));
     [20, 40, 60, 100].forEach((v, i) => b4('pr:h:' + v, v + ' мм', 476, i, { disabled:!h }));
-    L.push({ id:'nav:bld', label:'Детали, подставка, штифты, разрез, опоры, полость ▸', x:gx, y:584, w:XR_PW - gx * 2, h:56, small:true });
+    L.push({ id:'nav:bld', label:'Детали и опоры ▸', x:gx, y:584, w:(XR_PW - gx * 2 - gap) / 2, h:56, small:true });
+    L.push({ id:'nav:mech', label:'Механика ▸', x:gx + (XR_PW - gx * 2 - gap) / 2 + gap, y:584, w:(XR_PW - gx * 2 - gap) / 2, h:56, small:true });
     L.push({ id:'nav:view', label:'◂ Вид', x:gx, y:650, w:XR_PW - gx * 2, h:60, small:true });
     return L;
   }
@@ -6688,6 +7073,7 @@ function xrHint(){
   if (XR.page === 'cp' && !o) return 'Зеркало делает симметричную копию. Ряд: выберите ось, число копий и зазор. Круг вращает копии вокруг центра стола.';
   if (XR.page === 'main' && XR.tool === 'tube' && !o) return 'Труба: держите курок и ведите рукой — путь рисуется перед контроллером. Толщина ' + r2(XR.tubeR / XR.scale * 2) + ' мм.';
   if (XR.page === 'main' && XR.tool === 'sculpt' && !o) return 'Лепка: наведите на фигуру, курок — тянуть. Режим «Сгладить» работает, пока держите курок. Кисть ' + r2(XR.sr / XR.scale) + ' мм.';
+  if (XR.page === 'mech' && !o) return 'Детали ставятся справа от выбранной фигуры. «Отв.» вырезают отверстие в верхней грани выбранной фигуры. Все параметры — в окнах на компьютере (меню «Механика»)';
   if (XR.page === 'bld' && !o) return selection.length ? 'Деталь ставится рядом с фигурой. Подставка и полость — для одной фигуры, штифт и шарнир — для двух касающихся, разрез — для одной' : 'Выберите фигуру. Детали можно ставить и без выбора — они появятся у центра стола';
   if (XR.page === 'prt' && !o) return PRT.msg && PRT.res ? PRT.msg : 'Печать: «Проверить» подсветит проблемы, кнопки высоты меняют размер выбранных фигур (или всех).';
   if (XR.page === 'mat' && !o) return selection.length ? 'Выберите материал. Видео: встаньте так, как хотите снять — через 3 секунды стол сделает полный оборот.' : 'Выберите фигуру, чтобы поменять материал. Видео записывается и без выбора.';
@@ -6715,7 +7101,7 @@ function xrDraw(){
   c.fillStyle = XRC.mut; c.font = '600 20px system-ui, "Segoe UI", Roboto, sans-serif';
   const sec = (t, y) => { c.fillText(t.split('').join(' '), 28, y); };
   const vw = XR.page === 'view' && !o;
-  if (!(XR.pad || XR.kb)) sec(o ? 'ИНСТРУМЕНТЫ' : ({ view:'ВИД', list:'СПИСОК ФИГУР', sec:'СЕЧЕНИЕ', gfx:'ГРАФИКА', proj:'ПРОЕКТЫ', bld:'ДЕТАЛИ И ПЕЧАТЬ' })[XR.page] || 'ИНСТРУМЕНТЫ', 132);
+  if (!(XR.pad || XR.kb)) sec(o ? 'ИНСТРУМЕНТЫ' : ({ view:'ВИД', list:'СПИСОК ФИГУР', sec:'СЕЧЕНИЕ', gfx:'ГРАФИКА', proj:'ПРОЕКТЫ', bld:'ДЕТАЛИ И ПЕЧАТЬ', mech:'МЕХАНИКА' })[XR.page] || 'ИНСТРУМЕНТЫ', 132);
   if (vw && !(XR.pad || XR.kb)) { sec('ЦВЕТ ВЫБРАННОГО', 424); sec('ПРОЕКТ', 522); sec(XR.mr ? 'СМЕШАННАЯ РЕАЛЬНОСТЬ' : 'ФОН ОКРУЖЕНИЯ', 650); c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(selection.length ? 'выбрано: ' + selection.length + ' · ' + selection[0].name : 'ничего не выбрано', XR_PW - 28, 424); c.textAlign = 'left'; }
   if (XR.kb) {
     xrRR(c, 24, 130, XR_PW - 48, 96, 22); c.fillStyle = '#0d1522'; c.fill(); c.lineWidth = 2; c.strokeStyle = XRC.line; c.stroke();
@@ -6791,7 +7177,7 @@ function xrBuildUI(){
 }
 function xrPanelSync(){
   const sig = [XR.tool, XR.prim, XR.lefty, faceOp ? faceOp.tool + faceOp.val + faceOp.delta.join(',') + XR.axis + '|' + faceOp.picks.length + (faceOp.item ? faceOp.item.name : '') : '-', XR.hoverBtn, XR.note, performance.now() - XR.noteT < 6000,
-    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.angM, XR.photoStyle, XR.cap, XR.recFmt, XR.tool, XR.sm, XR.sr, XR.tubeR, XR.tubeTaper, BRG.preset, BRG.d, BRG.D, BRG.B, BLD.sz, BLD.text, BLD.shape, BLD.engr, BLD.axis, BLD.pct, BLD.part, XR.cp.axis, XR.cp.n, XR.cp.gap, XR.cp.edge, PRT.area, !!PRT.res, PRT.bad || 0, P3D.printer, selMat(), XR.rec ? XR.rec.i >> 3 : 0, XR.recAt ? Math.ceil((XR.recAt - performance.now()) / 1000) : 0, XR.ms.length, XR.seat, XR.wrist, XR.rl ? XR.rl.pts.length : 0, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.fl, XR.gq, XR.kb ? XR.kb.text + XR.kb.lang + XR.kb.shift : '', XR.slotsV, xrCf('del'), xrCf('new'), xrCf('open:auto'), xrCf('open:1'), xrCf('open:2'), xrCf('open:3'), xrCf('open:4'), xrCf('open:5'), xrCf('save1'), xrCf('save2'), xrCf('save3'), xrCf('save4'), xrCf('save5'), performance.now() < (XR.undoUntil || 0), XR.sec.on, XR.sec.axis, XR.sec.flip, Math.round(XR.sec.pos * 10), XR.page === 'list' ? XR.lp + '|' + objects.children.map(o => o.name + (o.visible ? 1 : 0)).join() + '|' + selection.length : '', XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, XR.shotAt ? Math.ceil((XR.shotAt - performance.now()) / 1000) : 0, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
+    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.angM, XR.photoStyle, XR.cap, XR.recFmt, XR.tool, XR.sm, XR.sr, XR.tubeR, XR.tubeTaper, MECH.size, MECH.L, MECH.z1, MECH.mn, MECH.beta, BRG.preset, BRG.d, BRG.D, BRG.B, BLD.sz, BLD.text, BLD.shape, BLD.engr, BLD.axis, BLD.pct, BLD.part, XR.cp.axis, XR.cp.n, XR.cp.gap, XR.cp.edge, PRT.area, !!PRT.res, PRT.bad || 0, P3D.printer, selMat(), XR.rec ? XR.rec.i >> 3 : 0, XR.recAt ? Math.ceil((XR.recAt - performance.now()) / 1000) : 0, XR.ms.length, XR.seat, XR.wrist, XR.rl ? XR.rl.pts.length : 0, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.fl, XR.gq, XR.kb ? XR.kb.text + XR.kb.lang + XR.kb.shift : '', XR.slotsV, xrCf('del'), xrCf('new'), xrCf('open:auto'), xrCf('open:1'), xrCf('open:2'), xrCf('open:3'), xrCf('open:4'), xrCf('open:5'), xrCf('save1'), xrCf('save2'), xrCf('save3'), xrCf('save4'), xrCf('save5'), performance.now() < (XR.undoUntil || 0), XR.sec.on, XR.sec.axis, XR.sec.flip, Math.round(XR.sec.pos * 10), XR.page === 'list' ? XR.lp + '|' + objects.children.map(o => o.name + (o.visible ? 1 : 0)).join() + '|' + selection.length : '', XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, XR.shotAt ? Math.ceil((XR.shotAt - performance.now()) / 1000) : 0, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
   if (sig !== XR.sig) { XR.sig = sig; xrDraw(); }
 }
 
@@ -6961,6 +7347,8 @@ async function xrPress(b){
   if (id.startsWith('sc:')) return xrScPress(id.slice(3));
   if (id === 'nav:prt') { XR.page = 'prt'; return; }
   if (id === 'nav:bld') { XR.page = 'bld'; return; }
+  if (id === 'nav:mech') { XR.page = 'mech'; return; }
+  if (id.startsWith('mc:')) return xrMechPress(id.slice(3));
   if (id.startsWith('bd:')) return xrBldPress(id.slice(3));
   if (id.startsWith('pr:')) return xrPrtPress(id.slice(3));
   if (id.startsWith('mat:')) { setMat(id.slice(4)); return; }
@@ -7590,6 +7978,25 @@ function xrPrtPress(id){
   if (id === 'bed') return xrNote(prtFitBed());
   if (id.startsWith('d:')) return xrNote(prtHeight(prtCurH() + +id.slice(2)));
   if (id.startsWith('h:')) return xrNote(prtHeight(+id.slice(2)));
+}
+function xrMechPress(id){
+  const cyc = (L, v) => L[(Math.max(0, L.indexOf(v)) + 1) % L.length], run = p => { xrNote('Считаю…'); xrPulse(xrPointer(), 0.3, 30); Promise.resolve(p).then(m => { xrNote(m || 'Готово'); xrPulse(xrPointer(), 0.4, 40); }); };
+  if (id === 'size') { MECH.size = cyc(['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'], MECH.size); return; }
+  if (id === 'L') { MECH.L = cyc([8, 10, 12, 16, 20, 25, 30, 40], MECH.L); return; }
+  if (id === 'z') { MECH.z1 = cyc([10, 12, 16, 20, 24, 30, 40], MECH.z1); return; }
+  if (id === 'm') { MECH.mn = cyc([1, 1.5, 2, 2.5, 3], MECH.mn); return; }
+  if (id === 'beta') { MECH.beta = cyc([0, 15, 30], MECH.beta); return; }
+  const f = { ...MECH };
+  if (id === 'bolt') return run(mechFastDo({ ...f, bolt:true, nut:false, washer:false }));
+  if (id === 'nut') return run(mechFastDo({ ...f, bolt:false, nut:true, washer:false }));
+  if (id === 'washer') return run(mechFastDo({ ...f, bolt:false, nut:false, washer:true }));
+  if (id === 'rivet') return run(mechRivetDo({ d:f.rD, L:f.rL, hd:f.rHD, hh:f.rHH, bore:f.rBore }));
+  if (id === 'gear') return run(mechGearDo({ ...f, z2:0 }));
+  if (id === 'pair') return run(mechGearDo({ ...f, z2:Math.round(f.z1 * 1.5) }));
+  if (id === 'tube') return run(mechTubeDo({ kind:f.tKind, D:f.tD, P:f.tP, L:f.tL, bore:f.tBore, wall:f.tWall, cl:f.tCl }));
+  if (id === 'jar') return run(mechJarDo({ D:f.jD, H:f.jH, P:f.jP, neck:f.jNeck, floor:f.jFloor, cl:f.jCl }));
+  const hole = k => run(mechHoleDo({ kind:k, size:f.size, D:f.hD, depth:k === 'bolt' ? 10 : f.hDepth, fit:f.hFit, dx:0, dy:0, cut:true }));
+  if (id === 'hmag') return hole('magnet'); if (id === 'hnut') return hole('nut'); if (id === 'hbolt') return hole('bolt');
 }
 function xrBldPress(id){
   const run = (p, sec = false) => { xrNote('Считаю…'); xrPulse(xrPointer(), 0.3, 30); Promise.resolve(p).then(m => { xrNote(m || 'Готово'); xrPulse(xrPointer(), 0.4, 40); }); };
@@ -8333,6 +8740,7 @@ async function vrDialog(){
       <li><b>Снимок:</b> кнопка «Снимок 3 с» на странице «Вид» (или нажатие стика указывающей руки — сразу) сохраняет PNG 1920×1080 того, что вы видите, в «Загрузки» очков. Потом его можно отправить с очков через браузер или приложение «Файлы». В смешанной реальности изображение комнаты с камер недоступно — на снимке только стол и фигуры на прозрачном фоне.</li>
       <li><b>Труба, Лепка, Копии:</b> «Труба» — держите курок и рисуйте путь в воздухе, получится труба (кнопка «Хвост» сужает её к концу). «Лепка» — курок на фигуре тянет поверхность как глину, режимы «Сгладить», «Надуть», «Вдавить», размер кисти кнопками. «Копии ▸» — зеркальная копия, ряд и круг копий.</li>
       <li><b>Печать:</b> «Вид ▸ Печать ▸»: «Область печати» рисует на столе зону вашего принтера (зелёная — всё влезает, красная рамка вокруг фигуры — она не помещается), «Проверить» подсвечивает красным стенки тоньше 1 мм, оранжевым нависания круче 45°, розовым дыры в сетке, а кнопки высоты делают фигурку нужного размера. Любая правка убирает подсветку, её можно нажать заново.</li>
+      <li><b>Механика:</b> «Вид ▸ Печать ▸ Механика ▸» — быстрые кнопки: болт, гайка, шайба, заклёпка, шестерня и пара, труба, банка, отверстия. Размеры циклически переключаются кнопками; тонкая настройка — в окнах на компьютере.</li>
       <li><b>Детали и печать:</b> «Вид ▸ Печать ▸ Детали…» — готовые глаза, уши, рога, нос, рука и нога; подставка с именем; штифт и шаровой шарнир между двумя фигурами; разрез на части со штифтами; опоры под нависания; полая модель со сливом для смолы. Всё проверено только расчётом — в шлеме сообщите, что не так.</li>
       <li><b>Материал и видео:</b> на странице «Вид» кнопка «Материал ▸» меняет материал выбранной фигуры (пластик, матовый, глянец, металл, хром, дерево, стекло); металл и глянец лучше всего видны при включённом «Свете от фона». Кнопки «Красивый кадр» (студийный PNG), «Видео 360°» и «GIF 360°» снимают стол в «Загрузки» очков, подпись с названием и размерами можно выключить; видео и GIF через 3 секунды делают полный оборот стола; во время записи картинка может идти рывками, это нормально. Курок — остановить.</li>
       <li><b>Памятка:</b> при первых трёх входах перед вами появляется карточка с раскладкой кнопок, закрывается по курку или через 30 секунд. Вернуть — кнопка «?» в шапке палитры. Если кадры начинают тормозить, картинка упрощается сама: сначала размытие по краям, потом тени, потом свет от фона.</li>
