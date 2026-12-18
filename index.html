@@ -303,6 +303,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .p3c button{flex:none;background:var(--accent);color:#fff;border:0;border-radius:4px;font:inherit;font-size:11.5px;padding:4px 8px;cursor:pointer}
 .p3est{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .p3est div{background:#1d2026;border-radius:6px;padding:8px;text-align:center}
+.p3tb{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}.p3tb th,.p3tb td{padding:3px 6px;text-align:right;border-bottom:1px solid #2a2f38}.p3tb th:first-child,.p3tb td:first-child{text-align:left}.p3tb th{color:var(--muted);font-weight:500}
 .p3est b{display:block;font-size:16px}.p3est small{color:var(--muted);font-size:11px}
 @media (max-width:700px){.p3{grid-template-columns:1fr}.p3est{grid-template-columns:repeat(2,1fr)}}
 
@@ -670,7 +671,8 @@ const TOOLS = [
     {label:'Разрезать на части…', action:() => bldCutDialog()},
     {label:'Автоподдержки…', action:() => bldSupportDialog()},
     {label:'Сделать полой (для смолы)…', action:() => bldHollowDialog()},
-    {label:'Проверить толщину стенок…', action:() => bldWallsDialog()}]},
+    {label:'Проверить толщину стенок…', action:() => bldWallsDialog()},
+    {label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog()}]},
   {name:'Механика', icon:'modify', items:[
     {label:'Шестерня и пара шестерён…', action:() => mechGearDialog()},
     {label:'Болт, гайка, шайба…', action:() => mechFastDialog()},
@@ -2388,7 +2390,7 @@ async function newProject(){
   }
   cancelModes(); setSelection([]); hovered = null;
   for (const m of [...objects.children]) { objects.remove(m); disposeTree(m); }
-  counters = {};
+  counters = {}; notesClear();
   projectName = 'Без названия'; docEl.value = projectName;
   commit(); savedSeq = changeSeq; updateTitle();
   updateInfo(); goHome(); toast('Новый проект создан. Ctrl+Z — вернуть');
@@ -3258,6 +3260,116 @@ function exportDialog(){
 }
 
 /* ---------- проект: сохранение и открытие ---------- */
+/* ---- заметки в воздухе: линии и подписи живут отдельно от фигур (не печатаются, не выбираются) ---- */
+const NOTES = []; let notesVis = true; const notesG = new THREE.Group(); notesG.name = 'notes'; scene.add(notesG);
+const NOTE_MAX_PTS = 400;
+function notesExport(){ return NOTES.map(n => JSON.parse(JSON.stringify(n))); }
+function notesValid(n){
+  if (!n || typeof n !== 'object') return false;
+  const v3 = a => Array.isArray(a) && a.length === 3 && a.every(x => typeof x === 'number' && isFinite(x));
+  if (n.k === 'l') return Array.isArray(n.p) && n.p.length >= 2 && n.p.length <= NOTE_MAX_PTS && n.p.every(v3) && typeof n.r === 'number' && n.r > 0;
+  if (n.k === 't') return v3(n.p) && v3(n.q) && typeof n.s === 'string' && n.s.length > 0;
+  if (n.k === 'd') return v3(n.a) && v3(n.b) && (n.e === undefined || v3(n.e)) && typeof n.r === 'number' && n.r > 0 && Math.hypot(n.a[0] - n.b[0], n.a[1] - n.b[1], n.a[2] - n.b[2]) > 0.05;
+  return false;
+}
+function notesLoad(arr){
+  NOTES.length = 0;
+  if (Array.isArray(arr)) for (const n of arr) if (notesValid(n)) { n.c = (typeof n.c === 'number' ? n.c : 0xe74c3c) >>> 0; NOTES.push(n); }
+  notesRebuild();
+}
+function notesClear(){ NOTES.length = 0; notesRebuild(); }
+function notesDispose(g){ g.traverse(c => { if (c.geometry && !c.userData.shared) c.geometry.dispose(); if (c.material) { if (c.material.map) c.material.map.dispose(); c.material.dispose(); } }); }
+const _noteCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
+function noteCyl(a, b, r, color){
+  const m = new THREE.Mesh(_noteCyl, new THREE.MeshBasicMaterial({ color })), d = new THREE.Vector3().subVectors(b, a), len = d.length() || 1e-6;
+  m.userData.shared = true; m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); m.scale.set(r, len, r); m.raycast = () => {}; return m;
+}
+function noteLabel(text, color){
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'), f = '700 44px system-ui, "Segoe UI", Roboto, sans-serif';
+  c.font = f; const lines = String(text).split('\n').slice(0, 4), w = Math.min(900, Math.max(...lines.map(l => c.measureText(l).width)) + 48), h = lines.length * 56 + 28;
+  cv.width = Math.ceil(w); cv.height = h; c.font = f;
+  c.fillStyle = 'rgba(15,22,34,.88)'; c.strokeStyle = '#' + new THREE.Color(color).getHexString(); c.lineWidth = 5;
+  c.beginPath(); c.roundRect ? c.roundRect(3, 3, cv.width - 6, h - 6, 18) : c.rect(3, 3, cv.width - 6, h - 6); c.fill(); c.stroke();
+  c.fillStyle = '#fff'; c.textBaseline = 'middle'; lines.forEach((l, i) => c.fillText(l, 24, 14 + 28 + i * 56));
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, depthTest:false, transparent:true })), asp = cv.width / cv.height;
+  sp.renderOrder = 126; sp.raycast = () => {};
+  sp.onBeforeRender = () => {
+    const vr = renderer.xr.isPresenting, hgt = vr ? 0.035 * lines.length : (0.035 * lines.length) / XR.scale * 0.35;
+    sp.scale.set(hgt * asp, hgt, 1); sp.updateMatrixWorld(true);
+  };
+  return sp;
+}
+function noteBuild(n){
+  const g = new THREE.Group(), col = n.c;
+  if (n.k === 'l') {
+    const m = new THREE.Mesh(tubeGeometry({ pts:n.p, r:n.r, r2:n.r, seg:6 }), new THREE.MeshBasicMaterial({ color:col })); m.frustumCulled = false; m.raycast = () => {}; g.add(m);
+  } else if (n.k === 'd') {
+    const a = new THREE.Vector3(...n.a), b = new THREE.Vector3(...n.b), r = n.r, e = n.e ? new THREE.Vector3(...n.e) : null;
+    g.add(noteCyl(a, b, r, col));
+    for (const P of [a, b]) {
+      const dt = new THREE.Mesh(new THREE.SphereGeometry(r * 2.2, 10, 8), new THREE.MeshBasicMaterial({ color:col })); dt.position.copy(P); dt.raycast = () => {}; g.add(dt);
+      if (e) g.add(noteCyl(P, P.clone().add(e), r * 0.6, col));
+    }
+    const sp = noteLabel(dimText(a.distanceTo(b)), col); sp.position.copy(a).add(b).multiplyScalar(0.5); g.add(sp);
+  } else {
+    const p = new THREE.Vector3(...n.p), q = new THREE.Vector3(...n.q), r = (n.r || 0.0012 / XR_SCALE0());
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(r * 2.2, 10, 8), new THREE.MeshBasicMaterial({ color:col })); dot.position.copy(p); dot.raycast = () => {}; g.add(dot);
+    g.add(noteCyl(p, q, r * 0.6, col));
+    const sp = noteLabel(n.s, col); sp.position.copy(q); g.add(sp);
+  }
+  return g;
+}
+const dimText = len => (+len.toFixed(1)).toString().replace('.', ',') + ' мм';
+/* если линия почти вдоль оси (до 10°), выравниваем её по оси: размер получается «ровным» */
+function dimSnap(a, b){
+  const d = b.clone().sub(a), len = d.length(); if (len < 1e-6) return b.clone();
+  for (const ax of ['x', 'y', 'z']) if (Math.abs(d[ax]) / len > 0.985) { const o = a.clone(); o[ax] = b[ax]; return o; }
+  return b.clone();
+}
+/* габаритные размеры коробки по X, Y, Z: линии снаружи у нижнего переднего угла */
+function notesBBoxDims(bx, color = 0x2ecc71){
+  const off = Math.max(4, Math.min(bx.max.x - bx.min.x, bx.max.y - bx.min.y, bx.max.z - bx.min.z) * 0.15), r = 0.5, f = v => v.map(x => +x.toFixed(2));
+  const mn = bx.min, mx = bx.max, list = [
+    { a:[mn.x, mn.y - off, mn.z], b:[mx.x, mn.y - off, mn.z], e:[0, off, 0] },
+    { a:[mx.x + off, mn.y, mn.z], b:[mx.x + off, mx.y, mn.z], e:[-off, 0, 0] },
+    { a:[mn.x - off, mn.y - off, mn.z], b:[mn.x - off, mn.y - off, mx.z], e:[off, 0, 0] }];
+  let n = 0; for (const d of list) if (notesAdd({ k:'d', c:color, a:f(d.a), b:f(d.b), e:f(d.e), r })) n++;
+  return n;
+}
+function XR_SCALE0(){ try { return XR.scale || 0.002; } catch (_) { return 0.002; } }
+function notesRebuild(){
+  for (const c of [...notesG.children]) { notesG.remove(c); notesDispose(c); }
+  for (const n of NOTES) { try { notesG.add(noteBuild(n)); } catch (e) { console.error(e); } }
+  notesG.visible = notesVis;
+}
+function notesAdd(n){ if (!notesValid(n)) return false; NOTES.push(n); try { notesG.add(noteBuild(n)); } catch (e) { console.error(e); } return true; }
+function notesRemoveAt(i){ if (i < 0 || i >= NOTES.length) return; NOTES.splice(i, 1); notesRebuild(); }
+/* ближайшая заметка к лучу: расстояние до любой точки линии или до метки */
+function notesNearest(ray, thr){
+  let best = -1, bd = thr * thr; const v = new THREE.Vector3();
+  NOTES.forEach((n, i) => {
+    const pts = n.k === 'l' ? n.p : n.k === 'd' ? [0, 0.25, 0.5, 0.75, 1].map(t => [0, 1, 2].map(i => n.a[i] + (n.b[i] - n.a[i]) * t)) : [n.p, n.q];
+    for (const a of pts) { v.set(a[0], a[1], a[2]); const d = ray.distanceSqToPoint(v); if (d < bd) { bd = d; best = i; } }
+  });
+  return best;
+}
+function notesTextDialog(){
+  const sel = selection.length ? selBox() : null;
+  uiPrompt('Текст заметки (над выбранной фигурой или в центре стола)', '', { title:'Заметка', max:80 }).then(t => {
+    if (!t || !String(t).trim()) return;
+    const top = sel ? new THREE.Vector3((sel.min.x + sel.max.x) / 2, (sel.min.y + sel.max.y) / 2, sel.max.z) : new THREE.Vector3(0, 0, 0);
+    const q = top.clone(); q.z += 25;
+    notesAdd({ k:'t', c:0xf1c40f, p:[top.x, top.y, top.z].map(v => +v.toFixed(2)), q:[q.x, q.y, q.z].map(v => +v.toFixed(2)), s:String(t).trim().slice(0, 80), r:0.6 });
+    notesVis = true; notesG.visible = true; toast('Заметка добавлена');
+  });
+}
+function notesListDialog(){
+  if (!NOTES.length) return toast('Заметок пока нет. Их рисуют в VR: Замеры ▸ Заметки');
+  const rows = NOTES.map((n, i) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="width:14px;height:14px;border-radius:50%;background:#${new THREE.Color(n.c).getHexString()}"></span><span style="flex:1">${n.k === 't' ? esc(n.s) : n.k === 'd' ? 'Размер: ' + dimText(Math.hypot(n.a[0] - n.b[0], n.a[1] - n.b[1], n.a[2] - n.b[2])) : 'Линия, точек: ' + n.p.length}</span><button data-nd="${i}">Удалить</button></div>`).join('');
+  showModal({ title:'Заметки (' + NOTES.length + ')', body:`<div style="max-height:50vh;overflow:auto">${rows}</div>`, buttons:[{ label:'Закрыть', primary:true, action:closeModal }],
+    onOpen: () => { modalEl.querySelectorAll('[data-nd]').forEach(b => b.onclick = () => { notesRemoveAt(+b.dataset.nd); closeModal(); notesListDialog(); }); } });
+}
 function projectData(){
   const items = objects.children.map(serializeItem), ids = new Set();
   const walk = d => { if (d.type === 'solid') ids.add(d.params.geo); d.children?.forEach(walk); };
@@ -3267,7 +3379,7 @@ function projectData(){
     const g = GEO_STORE.get(id).geo;
     geos[id] = { p: STLIO.toB64(g.attributes.position.array), n: STLIO.toB64(g.attributes.normal.array) };
   }
-  return { app:'masterskaya3d', v:1, name:projectName, plate:plateSize, step:gridStep, counters, geos, items, saved:new Date().toISOString() };
+  return { app:'masterskaya3d', v:1, name:projectName, plate:plateSize, step:gridStep, counters, geos, items, notes:notesExport(), saved:new Date().toISOString() };
 }
 function loadProjectData(d){
   if (!d || d.app !== 'masterskaya3d' || !Array.isArray(d.items)) throw new Error('Это не файл проекта Мастерской 3D');
@@ -3285,6 +3397,7 @@ function loadProjectData(d){
   d.items.forEach(fix);
   for (const it of d.items) objects.add(buildItem(it));
   counters = { ...(d.counters || {}) }; try { envSync(); } catch (_) {}
+  try { notesLoad(d.notes); } catch (_) {}
   if (d.plate) plateSize = d.plate;
   if (d.step) gridStep = d.step;
   buildPlate(); applySnap();
@@ -3340,8 +3453,9 @@ async function importSTL(file){
     objects.add(m);
     select(m); commit(); fitAll();
     const big = size.x > plateSize || size.y > plateSize;
+    let sick = false; try { if (pos.length / 9 <= 150000) sick = fixNeeded(fixRepair(pos, { checkSelf:false }).st); } catch (_) {}
     toast(`Импортирован «${m.name}»: ${r2(size.x)} × ${r2(size.y)} × ${r2(size.z)} мм, ${(pos.length / 9).toLocaleString('ru')} треуг.` +
-          (big ? ' — больше стола, уменьшите в панели слева' : ''));
+          (big ? ' — больше стола, уменьшите в панели слева' : '') + (sick ? '. В сетке есть дыры или перевёрнутые грани — «Для печати ▸ Починка сетки»' : ''));
   } finally { busy = false; busyEl.classList.remove('show'); }
 }
 
@@ -5183,7 +5297,9 @@ const PRINTERS = [
   ['neptune4', 'Elegoo Neptune 4 / 4 Pro', 225, 225, 265], ['custom', 'Свой принтер', 200, 200, 200]
 ];
 const MATERIALS = { PLA:1.24, PETG:1.27, ABS:1.04, TPU:1.21, ASA:1.07 };
-const P3D = { printer:'ender3', cw:200, cd:200, ch:200, mat:'PLA', infill:15, walls:2, layer:0.2, nozzle:0.4, price:800, support:false };
+const P3D = { printer:'ender3', cw:200, cd:200, ch:200, mat:'PLA', infill:15, walls:2, layer:0.2, nozzle:0.4, price:800, support:false, spool:1000, waste:5, power:120, tariff:4.32, copies:1, speed:0, heat:5 };
+// скорость печати по умолчанию (мм/с) и предел потока пластика (мм³/с) — для примерной оценки времени
+const PRINTER_SPEED = { ender3:[60, 10], k1:[200, 30], a1mini:[150, 20], p1s:[200, 30], mk4:[100, 20], kobra2:[100, 18], neptune4:[150, 22], custom:[60, 12] };
 try { Object.assign(P3D, JSON.parse(localStorage.getItem('m3d.p3d') || '{}')); } catch (_) {}
 const saveP3D = () => { try { localStorage.setItem('m3d.p3d', JSON.stringify(P3D)); } catch (_) {} };
 function bedSize(){
@@ -6190,7 +6306,387 @@ function bldCutDialog(){ if (selection.length !== 1) return toast('Выбери�
 function bldSupportDialog(){ bldDlg('Автоподдержки', [{ k:'num', id:'s', l:'Шаг опор', v:BLD.supStep, s:0.5, u:'мм' }], 'Добавить опоры', v => { BLD.supStep = bldNum(v.s, 5, 2, 15); return bldAutoSupport(); }, 'Опоры ставятся под нависания круче 45° (оранжевые зоны «Проверки печати»). Нужны для FDM; тонкое остриё легко отламывается'); }
 function bldHollowDialog(){ if (selection.length !== 1) return toast('Выберите одну фигуру'); bldDlg('Полая модель для смолы', [{ k:'num', id:'t', l:'Толщина стенки', v:BLD.holT, s:0.1, u:'мм' }, { k:'num', id:'d', l:'Отверстие, диаметр (0 — без)', v:BLD.drain, s:0.5, u:'мм' }, { k:'sel', id:'n', l:'Отверстий', v:BLD.holN, o:[[1, 'Одно'], [2, 'Два: слив и воздух']] }, { k:'sel', id:'w', l:'Где слив', v:BLD.holWhere, o:[['bottom', 'Снизу'], ['back', 'Сзади']] }], 'Сделать полой', v => { BLD.holT = bldNum(v.t, 2, 0.8, 8); BLD.drain = bldNum(v.d, 2.5, 0, 8); BLD.holN = +v.n; BLD.holWhere = v.w; return bldHollowDo(); }, 'Внутри появится полость, стенка везде не тоньше заданной. Для смолы нужны отверстие ≥2 мм и второе для воздуха. Перед этим проверяется, хватит ли толщины фигуры'); }
 function bldWallsDialog(){ bldDlg('Толщина стенок', [{ k:'num', id:'t', l:'Не тоньше', v:1.2, s:0.1, u:'мм' }], 'Проверить', v => bldWalls(bldNum(v.t, 1.2, 0.2, 10)), 'Мерит толщину от поверхности вглубь по выборке точек'); }
+/* ======================= Починка сетки ======================= */
+// Работает с «супом» треугольников (Float32Array xyz×3 на треугольник). Чистые функции, без THREE.
+function fixBBox(P){
+  let a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]; if (v < a[k]) a[k] = v; if (v > b[k]) b[k] = v; }
+  return { min:a, max:b, diag:Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) };
+}
+function fixSignedVolume(V, F){
+  let s = 0;
+  for (let t = 0; t < F.length; t += 3) {
+    const a = F[t] * 3, b = F[t + 1] * 3, c = F[t + 2] * 3;
+    s += V[a] * (V[b + 1] * V[c + 2] - V[b + 2] * V[c + 1]) - V[a + 1] * (V[b] * V[c + 2] - V[b + 2] * V[c]) + V[a + 2] * (V[b] * V[c + 1] - V[b + 1] * V[c]);
+  }
+  return s / 6;
+}
+// 1) склейка вершин, 2) выброс вырожденных и дублей
+function fixWeld(P, eps){
+  const n = P.length / 3, map = new Map(), V = [], idx = new Int32Array(n), inv = 1 / eps;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], key = Math.round(x * inv) + ',' + Math.round(y * inv) + ',' + Math.round(z * inv);
+    let id = map.get(key); if (id === undefined) { id = V.length / 3; map.set(key, id); V.push(x, y, z); }
+    idx[i] = id;
+  }
+  return { V:Float64Array.from(V), idx };
+}
+function fixClean(V, idx, eps, st){
+  const nT = idx.length / 3, F = [], seen = new Map(), minC = eps * eps * 0.1;
+  for (let t = 0; t < nT; t++) {
+    let a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+    if (a === b || b === c || a === c) { st.degenerate++; continue; }
+    const ux = V[b * 3] - V[a * 3], uy = V[b * 3 + 1] - V[a * 3 + 1], uz = V[b * 3 + 2] - V[a * 3 + 2], vx = V[c * 3] - V[a * 3], vy = V[c * 3 + 1] - V[a * 3 + 1], vz = V[c * 3 + 2] - V[a * 3 + 2];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < minC) { st.degenerate++; continue; }
+    let o = [a, b, c]; while (o[0] > o[1] || o[0] > o[2]) o = [o[1], o[2], o[0]];            // циклический поворот: минимальный индекс первым
+    const key = [a, b, c].sort((p, q) => p - q).join(','), prev = seen.get(key), me = o.join(',');
+    if (prev) {
+      if (prev.o === me) { st.dups++; continue; }                                            // тот же треугольник дважды
+      if (!prev.dead) { prev.dead = true; F[prev.f] = -1; F[prev.f + 1] = -1; F[prev.f + 2] = -1; } st.opp++; continue;   // пара «лицом к лицу» — внутренняя перегородка, убираем обе
+    }
+    seen.set(key, { o:me, f:F.length, dead:false }); F.push(a, b, c);
+  }
+  const out = []; for (let i = 0; i < F.length; i += 3) if (F[i] >= 0) out.push(F[i], F[i + 1], F[i + 2]);
+  return Int32Array.from(out);
+}
+// карты рёбер
+function fixEdges(F, nV){
+  const e1 = new Map(), e2 = new Map(), eN = new Map(), N = nV;
+  for (let h = 0; h < F.length; h++) {
+    const t = (h / 3) | 0, k = h % 3, a = F[t * 3 + k], b = F[t * 3 + (k + 1) % 3], key = a < b ? a * N + b : b * N + a;
+    if (!e1.has(key)) e1.set(key, h); else if (!e2.has(key)) e2.set(key, h); else { let l = eN.get(key); if (!l) eN.set(key, l = []); l.push(h); }
+  }
+  return { e1, e2, eN, N };
+}
+const fixHe = (F, h) => { const t = (h / 3) | 0, k = h % 3; return [F[t * 3 + k], F[t * 3 + (k + 1) % 3]]; };
+// согласованный обход (по компонентам связности): переворачиваем «неправильные» треугольники
+function fixOrient(V, F, st){
+  const nT = F.length / 3, E = fixEdges(F, V.length / 3), flip = new Uint8Array(nT), comp = new Int32Array(nT).fill(-1), N = E.N;
+  const nb = (t, k) => {           // сосед через ребро k треугольника t (только для рёбер ровно из двух граней)
+    const a = F[t * 3 + k], b = F[t * 3 + (k + 1) % 3], key = a < b ? a * N + b : b * N + a;
+    if (E.eN.has(key)) return -1; const h1 = E.e1.get(key), h2 = E.e2.get(key); if (h2 === undefined) return -1;
+    return (h1 / 3 | 0) === t ? h2 : h1;
+  };
+  let nc = 0;
+  for (let s = 0; s < nT; s++) {
+    if (comp[s] >= 0) continue; comp[s] = nc; const st2 = [s];
+    while (st2.length) {
+      const t = st2.pop();
+      for (let k = 0; k < 3; k++) {
+        const h = nb(t, k); if (h < 0) continue; const g = (h / 3) | 0; if (comp[g] >= 0) continue;
+        let [u, v] = fixHe(F, t * 3 + k); if (flip[t]) [u, v] = [v, u];                     // ребро t в «эффективном» направлении
+        const [x, y] = fixHe(F, h);                                                           // ребро g в исходном направлении
+        flip[g] = (x === v && y === u) ? 0 : 1; comp[g] = nc; st2.push(g);
+      }
+    }
+    nc++;
+  }
+  const G = F.slice(); let nflip = 0;
+  for (let t = 0; t < nT; t++) if (flip[t]) { const b = G[t * 3 + 1]; G[t * 3 + 1] = G[t * 3 + 2]; G[t * 3 + 2] = b; nflip++; }
+  st.flipped = nflip; return { F:G, comp, nc };
+}
+function fixCompOrientByVolume(V, F, comp, nc, st){
+  const vol = new Float64Array(nc);
+  for (let t = 0; t < F.length; t += 3) {
+    const a = F[t] * 3, b = F[t + 1] * 3, c = F[t + 2] * 3;
+    vol[comp[t / 3]] += (V[a] * (V[b + 1] * V[c + 2] - V[b + 2] * V[c + 1]) - V[a + 1] * (V[b] * V[c + 2] - V[b + 2] * V[c]) + V[a + 2] * (V[b] * V[c + 1] - V[b + 1] * V[c])) / 6;
+  }
+  let inv = 0; const G = F.slice();
+  const bad = new Uint8Array(nc); for (let c = 0; c < nc; c++) bad[c] = vol[c] < 0 ? 1 : 0;
+  for (let t = 0; t < G.length; t += 3) if (bad[comp[t / 3]]) { const b = G[t + 1]; G[t + 1] = G[t + 2]; G[t + 2] = b; }
+  for (let c = 0; c < nc; c++) inv += bad[c]; st.invertedParts = inv; return { F:G, vol:vol.map(Math.abs) };
+}
+// граничные рёбра → петли
+function fixBoundaryLoops(F, nV){
+  const E = fixEdges(F, nV), out = new Map(), edges = []; let nonMan = E.eN.size;
+  for (const [key, h] of E.e1) {
+    if (E.e2.has(key)) continue;                                      // не граница
+    const [a, b] = fixHe(F, h); const ent = [b, a];                    // направление заполнения — против направления грани
+    edges.push(ent); let l = out.get(ent[0]); if (!l) out.set(ent[0], l = []); l.push(ent);
+  }
+  const loops = [];
+  for (const e of edges) {
+    if (e.used) continue; const loop = [e[0]]; let cur = e; cur.used = true; let ok = true;
+    while (true) {
+      const nxt = (out.get(cur[1]) || []).find(x => !x.used);
+      if (cur[1] === loop[0]) break;
+      if (!nxt) { ok = false; break; }
+      nxt.used = true; loop.push(nxt[0]); cur = nxt;
+      if (loop.length > 1e6) { ok = false; break; }
+    }
+    if (ok && loop.length >= 3) loops.push(loop);
+  }
+  return { loops, openEdges:edges.length, nonMan };
+}
+function fixTriangulateLoop(V, loop){
+  const n = loop.length; let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < n; i++) {
+    const p = loop[i] * 3, q = loop[(i + 1) % n] * 3;
+    nx += (V[p + 1] - V[q + 1]) * (V[p + 2] + V[q + 2]); ny += (V[p + 2] - V[q + 2]) * (V[p] + V[q]); nz += (V[p] - V[q]) * (V[p + 1] + V[q + 1]);
+  }
+  const nl = Math.hypot(nx, ny, nz); const tris = [];
+  if (n === 3) return { tris:[loop[0], loop[1], loop[2]], extra:null };
+  if (nl < 1e-12 || n > 3000) {                                         // вырожденная или огромная петля: веер из центра
+    let cx = 0, cy = 0, cz = 0; for (const v of loop) { cx += V[v * 3]; cy += V[v * 3 + 1]; cz += V[v * 3 + 2]; }
+    return { tris:null, extra:[cx / n, cy / n, cz / n], fan:loop };
+  }
+  nx /= nl; ny /= nl; nz /= nl;
+  let ux, uy, uz; if (Math.abs(nx) < 0.9) { ux = 0; uy = -nz; uz = ny; } else { ux = nz; uy = 0; uz = -nx; }
+  const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+  const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
+  const X = new Float64Array(n), Y = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const p = loop[i] * 3; X[i] = V[p] * ux + V[p + 1] * uy + V[p + 2] * uz; Y[i] = V[p] * vx + V[p + 1] * vy + V[p + 2] * vz; }
+  const idx = []; for (let i = 0; i < n; i++) idx.push(i);
+  const cross = (a, b, c) => (X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a]);
+  const inTri = (p, a, b, c) => cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12;
+  let guard = n * n + 10;
+  while (idx.length > 3 && guard-- > 0) {
+    let best = -1, bestC = -Infinity, found = -1;
+    for (let i = 0; i < idx.length; i++) {
+      const a = idx[(i + idx.length - 1) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length], cr = cross(a, b, c);
+      if (cr > bestC) { bestC = cr; best = i; }
+      if (cr <= 1e-12) continue;
+      let ok = true; for (const q of idx) { if (q === a || q === b || q === c) continue; if (inTri(q, a, b, c)) { ok = false; break; } }
+      if (ok) { found = i; break; }
+    }
+    const i = found >= 0 ? found : best, a = idx[(i + idx.length - 1) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length];
+    tris.push(loop[a], loop[b], loop[c]); idx.splice(i, 1);
+  }
+  if (idx.length === 3) tris.push(loop[idx[0]], loop[idx[1]], loop[idx[2]]);
+  return { tris, extra:null };
+}
+function fixFillHoles(V, F, maxLoop, st){
+  const bl = fixBoundaryLoops(F, V.length / 3); st.openBefore = bl.openEdges; st.nonManifold = bl.nonMan;
+  let Vn = Array.from(V); const add = []; let filled = 0, skipped = 0, nV = V.length / 3;
+  for (const loop of bl.loops) {
+    if (loop.length > maxLoop) { skipped++; continue; }
+    const r = fixTriangulateLoop(Float64Array.from(Vn), loop);
+    if (r.tris) { add.push(...r.tris); filled++; }
+    else { const c = nV++; Vn.push(...r.extra); for (let i = 0; i < r.fan.length; i++) add.push(r.fan[i], r.fan[(i + 1) % r.fan.length], c); filled++; }
+  }
+  st.holes = bl.loops.length; st.filled = filled; st.skipped = skipped;
+  const G = new Int32Array(F.length + add.length); G.set(F); G.set(add, F.length);
+  return { V:Float64Array.from(Vn), F:G };
+}
+// убираем мелкие обломки: части, объём которых меньше заданной доли самой большой
+function fixDropSmall(V, F, comp, nc, vol, pct, st){
+  if (pct <= 0 || nc < 2) { st.dropped = 0; return { F, comp, nc }; }
+  let big = 0; for (let c = 0; c < nc; c++) if (vol[c] > big) big = vol[c];
+  const keep = new Uint8Array(nc); let dropped = 0; for (let c = 0; c < nc; c++) { keep[c] = vol[c] >= big * pct / 100 ? 1 : 0; if (!keep[c]) dropped++; }
+  const G = []; for (let t = 0; t < F.length / 3; t++) if (keep[comp[t]]) G.push(F[t * 3], F[t * 3 + 1], F[t * 3 + 2]);
+  st.dropped = dropped; return { F:Int32Array.from(G), comp:null, nc:nc - dropped };
+}
+// пересечения треугольников (Мёллер): быстрая сетка + точный тест. Соседние по вершине не считаем.
+function fixTriTri(V, F, t1, t2){
+  const g = (t, k) => F[t * 3 + k] * 3;
+  const A = [0, 1, 2].map(k => [V[g(t1, k)], V[g(t1, k) + 1], V[g(t1, k) + 2]]), B = [0, 1, 2].map(k => [V[g(t2, k)], V[g(t2, k) + 1], V[g(t2, k) + 2]]);
+  const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], crs = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const n2 = crs(sub(B[1], B[0]), sub(B[2], B[0])), d2 = -dot(n2, B[0]), n2l = Math.hypot(...n2) || 1;
+  const e = 1e-9 * (Math.abs(d2) + n2l), dv = A.map(p => { const x = dot(n2, p) + d2; return Math.abs(x) < e ? 0 : x; });
+  if ((dv[0] > 0 && dv[1] > 0 && dv[2] > 0) || (dv[0] < 0 && dv[1] < 0 && dv[2] < 0)) return false;
+  const n1 = crs(sub(A[1], A[0]), sub(A[2], A[0])), d1 = -dot(n1, A[0]), n1l = Math.hypot(...n1) || 1;
+  const e1 = 1e-9 * (Math.abs(d1) + n1l), du = B.map(p => { const x = dot(n1, p) + d1; return Math.abs(x) < e1 ? 0 : x; });
+  if ((du[0] > 0 && du[1] > 0 && du[2] > 0) || (du[0] < 0 && du[1] < 0 && du[2] < 0)) return false;
+  if (dv[0] === 0 && dv[1] === 0 && dv[2] === 0) return false;                      // компланарные не считаем
+  const D = crs(n1, n2); let ix = 0; if (Math.abs(D[1]) > Math.abs(D[ix])) ix = 1; if (Math.abs(D[2]) > Math.abs(D[ix])) ix = 2;
+  const iv = (vp, d) => {
+    let a, b, c; // единственная вершина по одну сторону
+    if (d[0] * d[1] > 0) { a = 2; b = 0; c = 1; } else if (d[0] * d[2] > 0) { a = 1; b = 0; c = 2; } else if (d[1] * d[2] > 0 || d[0] !== 0) { a = 0; b = 1; c = 2; } else if (d[1] !== 0) { a = 1; b = 0; c = 2; } else { a = 2; b = 0; c = 1; }
+    const t0 = vp[a] + (vp[b] - vp[a]) * d[a] / (d[a] - d[b]), t1 = vp[a] + (vp[c] - vp[a]) * d[a] / (d[a] - d[c]);
+    return t0 < t1 ? [t0, t1] : [t1, t0];
+  };
+  const I1 = iv(A.map(p => p[ix]), dv), I2 = iv(B.map(p => p[ix]), du), sc = 1e-7 * (Math.abs(I1[0]) + Math.abs(I1[1]) + Math.abs(I2[0]) + Math.abs(I2[1]) + 1e-9);
+  return Math.max(I1[0], I2[0]) < Math.min(I1[1], I2[1]) - sc;
+}
+function fixSelfIntersections(V, F, limit = 200, maxTris = 150000){
+  const nT = F.length / 3; if (nT > maxTris) return { n:-1, pairs:[] };
+  const bb = fixBBox(V), cs = Math.max(bb.diag / 96, 1e-9);
+  const lo = new Float64Array(nT * 3), hi = new Float64Array(nT * 3), grid = new Map();
+  let edgeSum = 0;
+  for (let t = 0; t < nT; t++) {
+    for (let k = 0; k < 3; k++) { const a = V[F[t * 3] * 3 + k], b = V[F[t * 3 + 1] * 3 + k], c = V[F[t * 3 + 2] * 3 + k]; lo[t * 3 + k] = Math.min(a, b, c); hi[t * 3 + k] = Math.max(a, b, c); }
+    edgeSum += Math.hypot(hi[t * 3] - lo[t * 3], hi[t * 3 + 1] - lo[t * 3 + 1], hi[t * 3 + 2] - lo[t * 3 + 2]);
+  }
+  const cell = Math.max(cs / 2, Math.min(bb.diag, edgeSum / nT));
+  const key = (i, j, k) => i * 73856093 ^ j * 19349663 ^ k * 83492791;
+  for (let t = 0; t < nT; t++) {
+    const i0 = Math.floor((lo[t * 3] - bb.min[0]) / cell), i1 = Math.floor((hi[t * 3] - bb.min[0]) / cell), j0 = Math.floor((lo[t * 3 + 1] - bb.min[1]) / cell), j1 = Math.floor((hi[t * 3 + 1] - bb.min[1]) / cell), k0 = Math.floor((lo[t * 3 + 2] - bb.min[2]) / cell), k1 = Math.floor((hi[t * 3 + 2] - bb.min[2]) / cell);
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) * (k1 - k0 + 1) > 3000) continue;     // огромный треугольник — пропускаем (редкость)
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) { const kk = key(i, j, k); let l = grid.get(kk); if (!l) grid.set(kk, l = []); l.push(t); }
+  }
+  const hits = new Set(), pairs = [], tested = new Set();
+  for (const l of grid.values()) {
+    if (l.length > 400) continue;
+    for (let x = 0; x < l.length; x++) for (let y = x + 1; y < l.length; y++) {
+      const a = l[x], b = l[y]; const pk = a * nT + b; if (tested.has(pk)) continue; tested.add(pk);
+      if (lo[a * 3] > hi[b * 3] || lo[b * 3] > hi[a * 3] || lo[a * 3 + 1] > hi[b * 3 + 1] || lo[b * 3 + 1] > hi[a * 3 + 1] || lo[a * 3 + 2] > hi[b * 3 + 2] || lo[b * 3 + 2] > hi[a * 3 + 2]) continue;
+      let share = false; for (let p = 0; p < 3 && !share; p++) for (let q = 0; q < 3; q++) if (F[a * 3 + p] === F[b * 3 + q]) { share = true; break; }
+      if (share) continue;
+      if (fixTriTri(V, F, a, b)) { hits.add(pk); pairs.push([a, b]); if (pairs.length >= limit) return { n:pairs.length, pairs, capped:true }; }
+    }
+    if (tested.size > 4e6) tested.clear();
+  }
+  return { n:pairs.length, pairs, capped:false };
+}
+// ОСНОВНАЯ починка (без вокселей)
+function fixRepair(P, opt = {}){
+  const st = { tris:P.length / 9, degenerate:0, dups:0, opp:0, flipped:0, invertedParts:0, holes:0, filled:0, skipped:0, openBefore:0, nonManifold:0, dropped:0, parts:0, selfInt:0, selfCapped:false, vol:0, openAfter:0 };
+  if (!P.length) return { P:new Float32Array(0), st };
+  const bb = fixBBox(P), eps = Math.max(1e-4, bb.diag * (opt.tol ?? 1e-5)), w = fixWeld(P, eps);
+  st.verts = w.V.length / 3;
+  let F = fixClean(w.V, w.idx, eps, st), V = w.V;
+  const o = fixOrient(V, F, st); F = o.F;
+  const fh = fixFillHoles(V, F, opt.maxLoop ?? 5000, st); V = fh.V; F = fh.F;
+  const o2 = fixOrient(V, F, { flipped:0 }); F = o2.F;
+  const ov = fixCompOrientByVolume(V, F, o2.comp, o2.nc, st); F = ov.F;
+  const dr = fixDropSmall(V, F, o2.comp, o2.nc, ov.vol, opt.dropPct ?? 0, st);
+  if (dr.F !== F) { F = dr.F; }
+  st.parts = dr.nc; st.openAfter = fixBoundaryLoops(F, V.length / 3).openEdges; st.vol = fixSignedVolume(V, F);
+  if (opt.checkSelf !== false) { const si = fixSelfIntersections(V, F); st.selfInt = si.n; st.selfCapped = !!si.capped; }
+  const out = new Float32Array(F.length * 3); for (let i = 0; i < F.length; i++) { out[i * 3] = V[F[i] * 3]; out[i * 3 + 1] = V[F[i] * 3 + 1]; out[i * 3 + 2] = V[F[i] * 3 + 2]; }
+  return { P:out, st };
+}
+/* Полная пересборка: заливка по числу намотки лучей (по трём осям, голосование) + размытие + Surface Nets.
+   Убирает самопересечения, внутренние стенки и мелкие дыры. Точность — размер вокселя. */
+function fixVoxel(P, N = 160, onProgress){
+  const bb = fixBBox(P), sz = [0, 1, 2].map(k => bb.max[k] - bb.min[k]), h = Math.max(...sz) / N;
+  const pad = 3, dm = sz.map(s => Math.ceil(s / h) + pad * 2), org = [0, 1, 2].map(k => bb.min[k] - pad * h), nx = dm[0], ny = dm[1], nz = dm[2];
+  const cells = nx * ny * nz; if (cells > 14e6) throw new Error('Слишком много ячеек — выберите качество пониже');
+  const vote = new Uint8Array(cells), nT = P.length / 9, jit = [0.0137, 0.0071, 0.0029];
+  const strideOf = [1, nx, nx * ny];
+  for (let ax = 0; ax < 3; ax++) {
+    const u = (ax + 1) % 3, v = (ax + 2) % 3, w = ax, nu = dm[u], nv = dm[v], nw = dm[w], cols = new Array(nu * nv);
+    const ju = jit[(ax + 1) % 3] * h, jv = jit[(ax + 2) % 3] * h;
+    for (let t = 0; t < nT; t++) {
+      const i = t * 9, au = P[i + u], av = P[i + v], aw = P[i + w], bu = P[i + 3 + u], bv = P[i + 3 + v], bw = P[i + 3 + w], cu = P[i + 6 + u], cv = P[i + 6 + v], cw = P[i + 6 + w];
+      const area = (bu - au) * (cv - av) - (bv - av) * (cu - au); if (Math.abs(area) < 1e-18) continue;
+      const i0 = Math.max(0, Math.ceil((Math.min(au, bu, cu) - org[u] - ju) / h - 0.5)), i1 = Math.min(nu - 1, Math.floor((Math.max(au, bu, cu) - org[u] - ju) / h - 0.5));
+      const j0 = Math.max(0, Math.ceil((Math.min(av, bv, cv) - org[v] - jv) / h - 0.5)), j1 = Math.min(nv - 1, Math.floor((Math.max(av, bv, cv) - org[v] - jv) / h - 0.5));
+      for (let ci = i0; ci <= i1; ci++) {
+        const pu = org[u] + (ci + 0.5) * h + ju;
+        for (let cj = j0; cj <= j1; cj++) {
+          const pv = org[v] + (cj + 0.5) * h + jv;
+          const w0 = ((bu - pu) * (cv - pv) - (bv - pv) * (cu - pu)) / area, w1 = ((cu - pu) * (av - pv) - (cv - pv) * (au - pu)) / area, w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const z = w0 * aw + w1 * bw + w2 * cw, c = ci + cj * nu; (cols[c] || (cols[c] = [])).push({ z, s:area > 0 ? -1 : 1 });
+        }
+      }
+    }
+    for (let cj = 0; cj < nv; cj++) for (let ci = 0; ci < nu; ci++) {
+      const l = cols[ci + cj * nu]; if (!l) continue; l.sort((p, q) => p.z - q.z);
+      let p = 0, wn = 0;                                           // число намотки: вход в тело +1, выход −1
+      for (let k = 0; k < nw; k++) {
+        const zc = org[w] + (k + 0.5) * h; while (p < l.length && l[p].z < zc) wn += l[p++].s;
+        if (wn > 0) vote[ci * strideOf[u] + cj * strideOf[v] + k * strideOf[w]]++;
+      }
+    }
+    if (onProgress) onProgress((ax + 1) / 4);
+  }
+  // бинарная заливка → размытие 3×3×3 → поле 0..1
+  let f = new Float32Array(cells); for (let i = 0; i < cells; i++) f[i] = vote[i] >= 2 ? 1 : 0;
+  let g = new Float32Array(cells);
+  for (let ax = 0; ax < 3; ax++) {
+    const s = strideOf[ax], n = dm[ax];
+    for (let i = 0; i < cells; i++) {
+      const c = ax === 0 ? i % nx : ax === 1 ? ((i / nx) | 0) % ny : (i / (nx * ny)) | 0;
+      g[i] = ((c > 0 ? f[i - s] : 0) + f[i] + (c < n - 1 ? f[i + s] : 0)) / 3;
+    }
+    const t = f; f = g; g = t;
+  }
+  // Surface Nets
+  const vid = new Int32Array(cells).fill(-1), vx = [], iso = 0.5;
+  const cube = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]], edgesC = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  const fv = new Float32Array(8);
+  for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    const b = x + y * nx + z * nx * ny; let mask = 0;
+    for (let c = 0; c < 8; c++) { const q = f[b + cube[c][0] + cube[c][1] * nx + cube[c][2] * nx * ny]; fv[c] = q; if (q > iso) mask |= 1 << c; }
+    if (mask === 0 || mask === 255) continue;
+    let sx = 0, sy = 0, sz = 0, cnt = 0;
+    for (const [a, c] of edgesC) {
+      const ia = fv[a] > iso, ic = fv[c] > iso; if (ia === ic) continue;
+      const t = (iso - fv[a]) / (fv[c] - fv[a]);
+      sx += cube[a][0] + (cube[c][0] - cube[a][0]) * t; sy += cube[a][1] + (cube[c][1] - cube[a][1]) * t; sz += cube[a][2] + (cube[c][2] - cube[a][2]) * t; cnt++;
+    }
+    vid[b] = vx.length / 3; vx.push(org[0] + (x + sx / cnt + 0.5) * h, org[1] + (y + sy / cnt + 0.5) * h, org[2] + (z + sz / cnt + 0.5) * h);
+  }
+  const tri = [], quad = (a, b, c, d, flipQ) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (flipQ) { tri.push(a, c, b, a, d, c); } else { tri.push(a, b, c, a, c, d); } };
+  for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const b = x + y * nx + z * nx * ny, s0 = f[b] > iso;
+    if ((f[b + 1] > iso) !== s0) quad(vid[b - nx - nx * ny], vid[b - nx * ny], vid[b], vid[b - nx], !s0);              // ребро вдоль X
+    if ((f[b + nx] > iso) !== s0) quad(vid[b - 1 - nx * ny], vid[b - 1], vid[b], vid[b - nx * ny], !s0);                // вдоль Y
+    if ((f[b + nx * ny] > iso) !== s0) quad(vid[b - 1 - nx], vid[b - nx], vid[b], vid[b - 1], !s0);                    // вдоль Z
+  }
+  const Vv = Float64Array.from(vx); let Ff = Int32Array.from(tri);
+  if (fixSignedVolume(Vv, Ff) < 0) for (let i = 0; i < Ff.length; i += 3) { const q = Ff[i + 1]; Ff[i + 1] = Ff[i + 2]; Ff[i + 2] = q; }
+  const out = new Float32Array(Ff.length * 3); for (let i = 0; i < Ff.length; i++) { out[i * 3] = Vv[Ff[i] * 3]; out[i * 3 + 1] = Vv[Ff[i] * 3 + 1]; out[i * 3 + 2] = Vv[Ff[i] * 3 + 2]; }
+  return { P:out, voxel:h, dims:dm };
+}
+
+/* ---- починка сетки: приложение (окно, применение к фигурам, VR) ---- */
+function fixSummary(st){
+  const L = [];
+  L.push(`Треугольников: ${st.tris.toLocaleString('ru')}, вершин после склейки: ${(st.verts || 0).toLocaleString('ru')}`);
+  if (st.holes) L.push(`Дыр найдено: <b>${st.holes}</b> (открытых рёбер ${st.openBefore}) — закрыто ${st.filled}${st.skipped ? ', слишком больших пропущено ' + st.skipped : ''}`);
+  if (st.flipped) L.push(`Граней смотрели не в ту сторону: <b>${st.flipped}</b> — развёрнуты`);
+  if (st.invertedParts) L.push(`Деталей вывернуто наизнанку: <b>${st.invertedParts}</b> — исправлено`);
+  if (st.degenerate) L.push(`Вырожденных (нулевых) треугольников: <b>${st.degenerate}</b> — убраны`);
+  if (st.dups) L.push(`Повторяющихся треугольников: <b>${st.dups}</b> — убраны`);
+  if (st.opp) L.push(`Внутренних двойных стенок: <b>${st.opp}</b> — убраны`);
+  if (st.nonManifold) L.push(`Рёбер, где сходятся 3+ грани: <b>${st.nonManifold}</b> — такие места слайсер может «сглаживать» сам`);
+  if (st.dropped) L.push(`Мелких обломков убрано: <b>${st.dropped}</b>`);
+  L.push(`Отдельных частей: ${st.parts}, объём ${(Math.abs(st.vol) / 1000).toFixed(2)} см³`);
+  L.push(st.openAfter ? `<span style="color:#f1c40f">После починки ещё открытых рёбер: ${st.openAfter}</span>` : '<span style="color:#2ecc71">После починки сетка замкнутая ✓</span>');
+  if (st.selfInt < 0) L.push('Самопересечения: не проверялись (очень много треугольников)');
+  else if (st.selfInt) L.push(`<span style="color:#e74c3c">Самопересечений: ${st.selfCapped ? 'больше ' : ''}${st.selfInt} пар треугольников</span> — уберёт кнопка «Пересобрать»`);
+  else L.push('<span style="color:#2ecc71">Самопересечений нет ✓</span>');
+  return L;
+}
+const fixNeeded = st => st.holes || st.flipped || st.invertedParts || st.degenerate || st.dups || st.opp || st.selfInt > 0;
+function fixItems(){ return (selection.length ? printable([...selection]) : []); }
+function fixApply(items, mode, quality, dropPct){            // mode: 'fix' | 'voxel' | 'auto'
+  const news = [], rep = []; let sumSelf = 0;
+  for (const it of items) {
+    const P = worldTris([it]); if (P.length < 9) continue;
+    let r = fixRepair(P, { dropPct }), note = 'починена', pos = r.P;
+    const need = mode === 'voxel' || (mode === 'auto' && r.st.selfInt > 0);
+    if (need) { const v = fixVoxel(pos, quality); pos = v.P; note = `пересобрана (воксель ${v.voxel.toFixed(2)} мм)`; }
+    if (!pos.length) continue;
+    const src = meshesOf(it)[0], m = solidMesh(pos, TOPO.smoothNormals(pos), src?.userData.color ?? DEFAULT_COLOR);
+    if (src?.userData.mat) { m.userData.mat = src.userData.mat; applyMat(m); }
+    m.name = it.name; news.push(m); rep.push(`${it.name}: ${note}`);
+  }
+  return { news, rep };
+}
+async function fixDialog(){
+  cancelModes(); closeMenu();
+  const items = fixItems(); if (!items.length) return toast('Выберите фигуру (например, импортированный STL), которую нужно починить');
+  const res = await bldBusy(async () => items.map(it => ({ it, r:fixRepair(worldTris([it]), {}) })));
+  if (typeof res === 'string') return toast(res);
+  const agg = res.map(x => `<div class="fixbox"><b>${esc(x.it.name)}</b><ul>${fixSummary(x.r.st).map(l => `<li>${l}</li>`).join('')}</ul></div>`).join('');
+  const bad = res.some(x => fixNeeded(x.r.st));
+  const done = async (mode) => {
+    const q = +modalEl.querySelector('#fxq').value, dp = modalEl.querySelector('#fxd').checked ? 2 : 0; closeModal();
+    const out = await bldBusy(async () => { const o = fixApply(items, mode, q, dp); if (!o.news.length) return 'Нечего чинить'; bldReplace(items, o.news); return o.rep.join('; '); });
+    toast(out);
+  };
+  showModal({ title:'Починка сетки', wide:true, body:`<style>.fixbox ul{margin:6px 0 10px 18px;padding:0}.fixbox li{margin:2px 0;font-size:13px}</style>${agg}
+    <label class="chk"><input type="checkbox" id="fxd"> Убрать мелкие обломки (меньше 2% объёма самой большой части)</label>
+    <label class="mfield"><span>Качество пересборки</span><select id="fxq"><option value="100">Быстро (100 ячеек по длинной стороне)</option><option value="160" selected>Обычно (160)</option><option value="240">Точно (240, дольше и тяжелее)</option></select></label>
+    <div class="hint">«Починить» ничего не округляет: склеивает, закрывает дыры, разворачивает грани. «Пересобрать» строит поверхность заново по объёму — убирает самопересечения и внутренние стенки, но мелкие детали тоньше ~2 ячеек и острые углы немного сгладятся.</div>`,
+    buttons:[{ label:'Закрыть', action:closeModal }, { label:'Пересобрать', action:() => done('voxel') }, { label:bad ? 'Починить' : 'Применить всё равно', action:() => done('fix'), primary:true }] });
+}
+async function xrFixRun(){
+  const items = selection.length ? printable([...selection]) : printable(visibleItems()); if (!items.length) return 'Нет фигур для починки';
+  return bldBusy(async () => {
+    const chk = items.map(it => fixRepair(worldTris([it]), {}).st), bad = chk.filter(fixNeeded).length;
+    if (!bad) return 'Сетка в порядке: дыр, перевёрнутых граней и самопересечений нет';
+    const o = fixApply(items, 'auto', 140, 0); if (!o.news.length) return 'Нечего чинить'; bldReplace(items, o.news);
+    return 'Починено фигур: ' + o.news.length + '. ' + o.rep.join('; ');
+  });
+}
+
 const BLD_MENU = [
+  { label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog() },
   { label:'Подшипник…', action:() => bldBearingDialog() },
   { label:'Готовая деталь…', action:() => bldPartsDialog() },
   { label:'Подставка с именем…', action:() => bldStandDialog() },
@@ -6235,18 +6731,32 @@ function analyze3D(items){
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (boxes[i].intersectsBox(boxes[j])) overlap++;
   return { box, size, vol, area, over, down, open, overlap, tris };
 }
-// расход пластика: стенки + верх/низ + заполнение
-function estimate(an){
-  const wall = P3D.walls * P3D.nozzle * 1.05, skin = 4 * P3D.layer;      // ~4 слоя сверху и снизу
+// расход пластика, время и деньги: стенки + верх/низ + заполнение + поддержки; опции: копии и разогрев
+function estimate(an, opt = {}){
+  const copies = Math.max(1, Math.round(opt.copies ?? P3D.copies ?? 1)), heat = opt.heat ?? (P3D.heat ?? 5), nz = P3D.nozzle, lay = P3D.layer;
+  const wall = P3D.walls * nz * 1.05, skin = 4 * lay;                        // ~4 слоя сверху и снизу
   const shell = Math.min(an.vol, an.area * Math.max(wall, skin) * 0.85);
   const core = Math.max(0, an.vol - shell);
-  let mm3 = shell + core * P3D.infill / 100;
-  if (P3D.support) mm3 += an.over * 3 * 0.15;                               // поддержки — грубо
-  const cm3 = mm3 / 1000, g = cm3 * MATERIALS[P3D.mat];
-  const meters = mm3 / (Math.PI * 0.875 * 0.875) / 1000;
-  const flow = 9 * (P3D.layer / 0.2);                                       // мм³/с — средняя скорость
-  const min = mm3 / flow / 60 * 1.25 + an.size.z / P3D.layer * 0.05;       // + смены слоёв
-  return { g, meters, min, cost: g / 1000 * P3D.price };
+  const inf = core * P3D.infill / 100, sup = P3D.support ? an.over * 3 * 0.15 : 0;   // поддержки — грубо
+  const mm3 = shell + inf + sup, gOne = mm3 / 1000 * MATERIALS[P3D.mat];
+  const prof = PRINTER_SPEED[P3D.printer] || PRINTER_SPEED.custom, speed = P3D.speed > 0 ? P3D.speed : prof[0];
+  const maxFlow = prof[1] * (P3D.mat === 'TPU' ? 0.3 : 1);
+  const flowW = Math.min(maxFlow * 0.7, speed * 0.5 * nz * lay), flowI = Math.min(maxFlow, speed * nz * lay);   // стенки медленнее, заполнение быстрее
+  const layers = Math.max(1, Math.ceil(an.size.z / lay));
+  const secOne = (shell / flowW + (inf + sup) / flowI) * 1.15 + layers * 2.5;            // + перемещения и смена слоя
+  const minOne = secOne / 60, min = minOne * copies + heat;
+  const g = gOne * copies, perG = P3D.spool > 0 ? P3D.price / P3D.spool : 0;
+  const matCost = g * (1 + (P3D.waste || 0) / 100) * perG, kwh = min / 60 * (P3D.power || 0) / 1000, elec = kwh * (P3D.tariff || 0);
+  return { g, gOne, meters:mm3 * copies / (Math.PI * 0.875 * 0.875) / 1000, min, minOne, matCost, elec, kwh, cost:matCost + elec, layers, mm3, copies, speed,
+    spools: g > 0 && P3D.spool > 0 ? P3D.spool / gOne : 0 };
+}
+function estimateText(e, an, br){
+  const L = [`Оценка печати — ${projectName}`, `Пластик ${P3D.mat}, слой ${P3D.layer} мм, заполнение ${P3D.infill}%, стенок ${P3D.walls}${P3D.support ? ', с поддержками' : ''}${e.copies > 1 ? ', копий ' + e.copies : ''}`,
+    `Размер: ${r2(an.size.x)} × ${r2(an.size.y)} × ${r2(an.size.z)} мм, объём ${(an.vol / 1000).toFixed(2)} см³`,
+    `Пластик: ${e.g.toFixed(1)} г (${e.meters.toFixed(2)} м нити)`, `Время: ${fmtTime(e.min)} (скорость ${Math.round(e.speed)} мм/с, слоёв ${e.layers})`,
+    `Материал: ${e.matCost.toFixed(2)} грн (катушка ${P3D.price} грн / ${P3D.spool} г, запас ${P3D.waste}%)`, `Электричество: ${e.elec.toFixed(2)} грн (${e.kwh.toFixed(2)} кВт·ч × ${P3D.tariff} грн)`, `Итого: ${e.cost.toFixed(2)} грн`];
+  if (br) { L.push('По фигурам:'); br.forEach(b => L.push(`  ${b.name}: ${b.e.gOne.toFixed(1)} г, ${fmtTime(b.e.minOne)}, ${b.e.matCost.toFixed(2)} грн материала`)); }
+  L.push('Оценка примерная: точные числа покажет слайсер.'); return L.join('\n');
 }
 const fmtTime = m => m < 60 ? `${Math.max(1, Math.round(m))} мин` : `${Math.floor(m / 60)} ч ${Math.round(m % 60)} мин`;
 
@@ -6264,15 +6774,17 @@ function print3dDialog(){
         <select data-k="printer">${PRINTERS.map(p => opt(p[0], P3D.printer, p[0] === 'custom' ? p[1] : `${p[1]} — ${p[2]}×${p[3]}×${p[4]}`)).join('')}</select>
         <div class="p3row" id="p3custom">${num('cw', 'Ширина, мм', 1, 50, 1000)}${num('cd', 'Глубина, мм', 1, 50, 1000)}${num('ch', 'Высота, мм', 1, 50, 1000)}</div>
         <div class="p3row"><label class="p3num"><span>Пластик</span><select data-k="mat">${Object.keys(MATERIALS).map(m => opt(m, P3D.mat, m)).join('')}</select></label>
-          ${num('price', 'Цена, грн/кг', 10, 0, 100000)}</div>
+          ${num('price', 'Цена катушки, грн', 10, 0, 100000)}${num('spool', 'Вес катушки, г', 50, 50, 10000)}</div>
         <div class="p3row">${num('infill', 'Заполнение, %', 5, 0, 100)}${num('walls', 'Стенок', 1, 1, 10)}${num('layer', 'Слой, мм', 0.04, 0.04, 0.6)}</div>
+        <div class="p3row">${num('speed', 'Скорость, мм/с (0 = по принтеру)', 5, 0, 600)}${num('copies', 'Копий', 1, 1, 500)}${num('waste', 'Запас, %', 1, 0, 100)}</div>
+        <div class="p3row">${num('power', 'Мощность, Вт', 10, 0, 2000)}${num('tariff', 'Свет, грн/кВт·ч', 0.1, 0, 100)}${num('heat', 'Разогрев, мин', 1, 0, 60)}</div>
         <label class="chk"><input type="checkbox" data-k="support"${P3D.support ? ' checked' : ''}>Учитывать поддержки</label>
         <div class="mradio"><label><input type="radio" name="p3what" value="all"${useSel ? '' : ' checked'}> Все фигуры (${all.length})</label>
           <label${printable(selection).length ? '' : ' class="off"'}><input type="radio" name="p3what" value="sel"${useSel ? ' checked' : ''}${printable(selection).length ? '' : ' disabled'}> Только выбранные</label></div>
       </div>
       <div class="p3col"><h5>Проверка модели</h5><div id="p3checks"></div><h5>Расход и время <small>(примерно)</small></h5><div id="p3est"></div></div>
     </div>`,
-    buttons:[{ label:'Закрыть', action:closeModal }, { label:'Подсветить проблемы', action:() => { closeModal(); toast(prtCheck()); } }, { label:'Область на столе', action:() => { PRT.area = true; closeModal(); toast('Область печати показана на столе (зелёная — всё влезает)'); } }, { label:'Сохранить STL для слайсера', primary:true, action:() => save3D(items()) }],
+    buttons:[{ label:'Закрыть', action:closeModal }, { label:'Копировать смету', action:() => { if (!last) return; const t = estimateText(last.e, last.an, last.br); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Смета скопирована'), () => uiAlert(t, { title:'Смета' })); } }, { label:'Подсветить проблемы', action:() => { closeModal(); toast(prtCheck()); } }, { label:'Область на столе', action:() => { PRT.area = true; closeModal(); toast('Область печати показана на столе (зелёная — всё влезает)'); } }, { label:'Сохранить STL для слайсера', primary:true, action:() => save3D(items()) }],
     onOpen: body => {
       body.querySelectorAll('[data-k]').forEach(el => el.onchange = el.oninput = () => {
         const k = el.dataset.k;
@@ -6282,7 +6794,7 @@ function print3dDialog(){
       body.querySelectorAll('[name=p3what]').forEach(r => r.onchange = () => { useSel = r.value === 'sel'; refresh(true); });
       refresh(true);
     } });
-  let an = null;
+  let an = null, br = null, brA = null, last = null;
   function refresh(full){
     const body = modalEl.querySelector('.p3'); if (!body) return;
     body.querySelector('#p3custom').style.display = P3D.printer === 'custom' ? '' : 'none';
@@ -6316,9 +6828,14 @@ function print3dDialog(){
     ce.innerHTML = chk.map((c, i) => `<div class="p3c ${c.st}"><i>${ICONS[c.st]}</i><span>${c.text}</span>${c.act ? `<button data-a="${i}">${c.act.label}</button>` : ''}</div>`).join('');
     ce.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => { chk[+btn.dataset.a].act.run(); refresh(true); });
     const e = estimate(an);
+    if (full || !brA) brA = its.length > 1 && its.length <= 12 ? its.map(o => ({ name:o.name, an:analyze3D([o]) })) : null;
+    br = brA ? brA.map(x => ({ name:x.name, e:estimate(x.an, { copies:1, heat:0 }) })) : null;
+    last = { e, an, br };
     body.querySelector('#p3est').innerHTML = `<div class="p3est">
       <div><b>${e.g.toFixed(1)} г</b><small>${P3D.mat}</small></div><div><b>${e.meters.toFixed(2)} м</b><small>нити 1.75 мм</small></div>
-      <div><b>${fmtTime(e.min)}</b><small>печать</small></div><div><b>${Math.round(e.cost)} грн</b><small>стоимость</small></div></div>
+      <div><b>${fmtTime(e.min)}</b><small>печать</small></div><div><b>${e.cost.toFixed(e.cost < 100 ? 1 : 0)} грн</b><small>всего</small></div></div>
+      <div class="hint">Материал ${e.matCost.toFixed(2)} грн + электричество ${e.elec.toFixed(2)} грн (${e.kwh.toFixed(2)} кВт·ч).${e.spools ? ` Катушки хватит примерно на ${Math.floor(e.spools)} таких штук.` : ''} Слоёв ${e.layers}, скорость ${Math.round(e.speed)} мм/с.</div>
+      ${br ? `<table class="p3tb"><tr><th>Фигура</th><th>г</th><th>время</th><th>грн</th></tr>${br.map(b => `<tr><td>${esc(b.name)}</td><td>${b.e.gOne.toFixed(1)}</td><td>${fmtTime(b.e.minOne)}</td><td>${b.e.matCost.toFixed(2)}</td></tr>`).join('')}</table>` : ''}
       <div class="hint">Объём модели ${(an.vol / 1000).toFixed(2)} см³ · треугольников ${Math.round(an.tris).toLocaleString('ru')}. Точное время и вес покажет слайсер</div>`;
   }
 }
@@ -6448,6 +6965,11 @@ function ctxItems(e){
       { label:'Проверка печати: подсветить проблемы', action:() => toast(prtCheck()) },
       { label:'Убрать подсветку проблем', action:() => { prtClearIssues(); toast('Подсветка убрана'); } },
       { label:'Высота фигурки…', action:() => heightDialog() },
+      { label: notesVis ? 'Скрыть заметки' : 'Показать заметки', action:() => { notesVis = !notesVis; notesG.visible = notesVis; toast(notesVis ? 'Заметки показаны' : 'Заметки скрыты'); } },
+      { label:'Добавить заметку-подпись…', action:() => notesTextDialog() },
+      { label:'Размеры выбранной фигуры (длина, ширина, высота)', action:() => { if (!selection.length) return toast('Сначала выберите фигуру'); const n = notesBBoxDims(selBox()); notesVis = true; notesG.visible = true; toast('Размерных линий: ' + n + ' (останутся на месте, если фигуру двигать)'); } },
+      { label:'Список заметок…', action:() => notesListDialog() },
+      { label:'Стереть все заметки', action:() => { if (NOTES.length) { notesClear(); toast('Заметки стёрты'); } } },
       { label: camera === ortho ? 'Перспектива' : 'Ортогональный', key:'P', action:() => setProjection(camera !== ortho) },
       { label: gridOn ? 'Скрыть сетку' : 'Показать сетку', key:'G', action:() => toggleGrid() }] },
     'sep',
@@ -6840,7 +7362,7 @@ const XR_PW = 1024, XR_PH = 832;
 const XR_TOOLS = [['select', 'Выбор'], ['move', 'Двигать'], ['lift', 'Поднять'], ['rotate', 'Вращать'], ['scale', 'Размер'], ['tweak', 'Сдвинуть'], ['press', 'Вытянуть'], ['fillet', 'Скругление'], ['chamfer', 'Фаска'], ['shell', 'Оболочка'], ['tube', 'Труба'], ['sculpt', 'Лепка']];
 const XR_KEYS = [['7','7'],['8','8'],['9','9'],['back','⌫'],['4','4'],['5','5'],['6','6'],['neg','±'],['1','1'],['2','2'],['3','3'],['dot',',']];
 const XR_COLORS = [0xe74c3c, 0xf39c12, 0xf1c40f, 0x2ecc71, 0x2f8fe0, 0x9b59b6, 0xecf0f1, 0x34495e];
-const XR_TIPS = { 'bd:stand':'Подставка под выбранную фигуру: надпись гравировкой или выпуклая; фигура поднимется на подставку', 'bd:pin':'Выберите ДВЕ фигуры (сначала со штифтом): на первой вырастет штифт, во второй — отверстие с зазором', 'bd:ball':'Шаровой шарнир между двумя касающимися фигурами (первая — шарик, вторая — гнездо)', 'bd:cut':'Разрезать фигуру плоскостью на низ и верх со штифтами; части лягут срезом вниз', 'bd:sup':'Поставить тонкие опоры под все нависания круче 45°', 'bd:hol':'Выдолбить фигуру изнутри и сделать отверстия для слива смолы', 'ph:go':'Красивый кадр: студийный фон и свет, ракурс 3/4, PNG 1920×1080 в «Загрузки»', 'rec:gif':'GIF-оборот: стол делает полный оборот, получается анимация 640×360', 'ph:st':'Фон студии: светлая, тёмная, тёплая', 'ph:cap':'Подпись с названием и размерами на кадре, видео и GIF', 'nav:cp':'Копии: зеркальная копия, ряд и круг копий', 'tube':'Труба: рисуйте путь в воздухе курком — получится труба для ручки, хвоста, провода', 'sculpt':'Лепка: курок на фигуре и тяните поверхность как глину', 'tb:thin':'Труба тоньше', 'tb:thick':'Труба толще', 'tb:taper':'Хвост: труба сужается к концу', 'sc:grab':'Тянуть: двигает поверхность за курком', 'sc:smooth':'Сгладить: разглаживает бугры, держите курок', 'sc:inflate':'Надуть: выпячивает поверхность', 'sc:deflate':'Вдавить: вдавливает поверхность', 'sc:r-':'Кисть меньше', 'sc:r+':'Кисть больше', 'cp:mx':'Зеркальная копия по X', 'cp:my':'Зеркальная копия по Y', 'cp:mz':'Зеркальная копия по Z (сверху)', 'cp:me':'Где плоскость зеркала: через центр стола или у грани фигуры', 'cp:go':'Ряд копий вдоль выбранной оси с зазором', 'cp:circ':'Копии по кругу вокруг центра стола', 'nav:prt':'Печать: проверка модели, область принтера на столе, высота фигурки', 'pr:area':'Показать на столе область печати выбранного принтера: зелёная — всё влезает, красная рамка — фигура не помещается', 'pr:dev':'Сменить принтер: показывает размер области печати', 'pr:bed':'Уменьшить модель, чтобы она влезла в принтер', 'pr:chk':'Проверка: красным тонкие стенки, оранжевым нависания, розовым дыры', 'pr:clr':'Убрать подсветку проблем', 'pr:hv':'Текущая высота выбранных фигур (или всех)', 'nav:mat':'Материал выбранной фигуры и запись видео-оборота', 'mat:plastic':'Пластик: обычная поверхность', 'mat:matte':'Матовый: без бликов', 'mat:gloss':'Глянец: гладкая блестящая поверхность', 'mat:metal':'Металл: цвет фигуры, блики от студийного света или фона', 'mat:chrome':'Хром: зеркальный металл', 'mat:wood':'Дерево: годовые кольца, цвет можно менять', 'mat:glass':'Стекло: прозрачный, видно внутренности', 'rec:go':'Запись видео: через 3 секунды стол сделает полный оборот, файл сохранится в «Загрузки» очков', 'ms:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'nav:meas':'Замеры: линейка, угол между гранями, расстояние до края стола, режим сидя, палитра на запястье', 'ms:ruler':'Линейка: курок на двух точках — расстояние в мм', 'ms:ang':'Угол между двумя гранями: курок на одной, потом на другой', 'ms:keep':'Оставить этот замер на столе и начать новый', 'ms:edge':'Расстояние от выбранных фигур до краёв стола', 'ms:clr':'Убрать все сохранённые замеры', 'ms:seat':'Режим сидя: стол ниже и ближе, меньше движений руками', 'ms:wr':'Палитра видна, только когда вы повернули запястье к себе', 'draw':'Эскиз: нарисуйте контур курком на столе, он станет тонкой фигурой; потом тяните её грань «Вытянуть»', 'ls:ren':'Переименовать выбранную фигуру (клавиатура)', 'nav:proj':'Проекты: автосохранение, пять слотов, новый проект, файл .m3d', 'pj:file':'Скачать проект файлом .m3d (в «Загрузки» очков)', 'pj:new':'Очистить стол и начать новый проект', 'nav:gfx':'Графика: пол, качество картинки, размер панорам из сети', 'gfx:floor':'Пол: авто, вся сетка, круг у стола или без пола', 'gfx:net':'Размер панорам из сети: 1K, 2K, 4K, 8K', 'gfx:q:eco':'Лёгкий режим: обычный размер кадра, сильное размытие по краям', 'gfx:q:bal':'Баланс: кадр на четверть крупнее, умеренное размытие по краям', 'gfx:q:sharp':'Максимальная резкость: кадр в 1,5 раза крупнее, без размытия по краям. Для Quest 3', 'v:list':'Список фигур: выбрать, скрыть, оставить только одну', 'v:sec':'Сечение: плоскость, которая разрезает модель, чтобы увидеть внутри', 'ls:prev':'Предыдущая страница списка', 'ls:next':'Следующая страница списка', 'ls:all':'Показать все скрытые фигуры', 'nav:view':'Назад на страницу «Вид»', 'sec:on':'Включить или выключить сечение', 'sec:flip':'Какую сторону оставить: до плоскости или после', 'sec:ctr':'Поставить плоскость по центру фигур', 'sec:min':'Плоскость к началу модели по этой оси', 'sec:max':'Плоскость к концу модели по этой оси', help:'Показать памятку по управлению перед вами', page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:shot':'Снимок того, что вы видите: через 3 секунды, чтобы успеть посмотреть куда нужно. Файл PNG в «Загрузках» очков', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'ar:place':'Навести луч на настоящий стол или пол и нажать курок: стол с фигурами встанет туда', 'ar:free':'Снять закрепление: стол снова можно двигать свободно', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K по умолчанию, 8K самая чёткая, но тяжёлая (если файла нет — берётся ближайший)', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
+const XR_TIPS = { 'nav:note':'Заметки: лазерная указка, рисование и подписи в воздухе', 'pr:fix':'Починка сетки: закрывает дыры, разворачивает грани, при самопересечениях пересобирает модель (выбранное или всё)', 'pr:est':'Расход пластика, время и стоимость выбранного (или всего на столе)', 'nt:ptr':'Лазерная указка: красная точка и след на 3 секунды — удобно показывать другим', 'nt:pen':'Рисовать линию в воздухе', 'nt:txt':'Подпись к точке (VR-клавиатура)', 'nt:era':'Ластик: луч на линию или подпись, курок', 'nt:dim':'Размерная линия между двумя точками с длиной в мм', 'nt:bbox':'Длина, ширина и высота выбранной фигуры', 'bd:stand':'Подставка под выбранную фигуру: надпись гравировкой или выпуклая; фигура поднимется на подставку', 'bd:pin':'Выберите ДВЕ фигуры (сначала со штифтом): на первой вырастет штифт, во второй — отверстие с зазором', 'bd:ball':'Шаровой шарнир между двумя касающимися фигурами (первая — шарик, вторая — гнездо)', 'bd:cut':'Разрезать фигуру плоскостью на низ и верх со штифтами; части лягут срезом вниз', 'bd:sup':'Поставить тонкие опоры под все нависания круче 45°', 'bd:hol':'Выдолбить фигуру изнутри и сделать отверстия для слива смолы', 'ph:go':'Красивый кадр: студийный фон и свет, ракурс 3/4, PNG 1920×1080 в «Загрузки»', 'rec:gif':'GIF-оборот: стол делает полный оборот, получается анимация 640×360', 'ph:st':'Фон студии: светлая, тёмная, тёплая', 'ph:cap':'Подпись с названием и размерами на кадре, видео и GIF', 'nav:cp':'Копии: зеркальная копия, ряд и круг копий', 'tube':'Труба: рисуйте путь в воздухе курком — получится труба для ручки, хвоста, провода', 'sculpt':'Лепка: курок на фигуре и тяните поверхность как глину', 'tb:thin':'Труба тоньше', 'tb:thick':'Труба толще', 'tb:taper':'Хвост: труба сужается к концу', 'sc:grab':'Тянуть: двигает поверхность за курком', 'sc:smooth':'Сгладить: разглаживает бугры, держите курок', 'sc:inflate':'Надуть: выпячивает поверхность', 'sc:deflate':'Вдавить: вдавливает поверхность', 'sc:r-':'Кисть меньше', 'sc:r+':'Кисть больше', 'cp:mx':'Зеркальная копия по X', 'cp:my':'Зеркальная копия по Y', 'cp:mz':'Зеркальная копия по Z (сверху)', 'cp:me':'Где плоскость зеркала: через центр стола или у грани фигуры', 'cp:go':'Ряд копий вдоль выбранной оси с зазором', 'cp:circ':'Копии по кругу вокруг центра стола', 'nav:prt':'Печать: проверка модели, область принтера на столе, высота фигурки', 'pr:area':'Показать на столе область печати выбранного принтера: зелёная — всё влезает, красная рамка — фигура не помещается', 'pr:dev':'Сменить принтер: показывает размер области печати', 'pr:bed':'Уменьшить модель, чтобы она влезла в принтер', 'pr:chk':'Проверка: красным тонкие стенки, оранжевым нависания, розовым дыры', 'pr:clr':'Убрать подсветку проблем', 'pr:hv':'Текущая высота выбранных фигур (или всех)', 'nav:mat':'Материал выбранной фигуры и запись видео-оборота', 'mat:plastic':'Пластик: обычная поверхность', 'mat:matte':'Матовый: без бликов', 'mat:gloss':'Глянец: гладкая блестящая поверхность', 'mat:metal':'Металл: цвет фигуры, блики от студийного света или фона', 'mat:chrome':'Хром: зеркальный металл', 'mat:wood':'Дерево: годовые кольца, цвет можно менять', 'mat:glass':'Стекло: прозрачный, видно внутренности', 'rec:go':'Запись видео: через 3 секунды стол сделает полный оборот, файл сохранится в «Загрузки» очков', 'ms:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'nav:meas':'Замеры: линейка, угол между гранями, расстояние до края стола, режим сидя, палитра на запястье', 'ms:ruler':'Линейка: курок на двух точках — расстояние в мм', 'ms:ang':'Угол между двумя гранями: курок на одной, потом на другой', 'ms:keep':'Оставить этот замер на столе и начать новый', 'ms:edge':'Расстояние от выбранных фигур до краёв стола', 'ms:clr':'Убрать все сохранённые замеры', 'ms:seat':'Режим сидя: стол ниже и ближе, меньше движений руками', 'ms:wr':'Палитра видна, только когда вы повернули запястье к себе', 'draw':'Эскиз: нарисуйте контур курком на столе, он станет тонкой фигурой; потом тяните её грань «Вытянуть»', 'ls:ren':'Переименовать выбранную фигуру (клавиатура)', 'nav:proj':'Проекты: автосохранение, пять слотов, новый проект, файл .m3d', 'pj:file':'Скачать проект файлом .m3d (в «Загрузки» очков)', 'pj:new':'Очистить стол и начать новый проект', 'nav:gfx':'Графика: пол, качество картинки, размер панорам из сети', 'gfx:floor':'Пол: авто, вся сетка, круг у стола или без пола', 'gfx:net':'Размер панорам из сети: 1K, 2K, 4K, 8K', 'gfx:q:eco':'Лёгкий режим: обычный размер кадра, сильное размытие по краям', 'gfx:q:bal':'Баланс: кадр на четверть крупнее, умеренное размытие по краям', 'gfx:q:sharp':'Максимальная резкость: кадр в 1,5 раза крупнее, без размытия по краям. Для Quest 3', 'v:list':'Список фигур: выбрать, скрыть, оставить только одну', 'v:sec':'Сечение: плоскость, которая разрезает модель, чтобы увидеть внутри', 'ls:prev':'Предыдущая страница списка', 'ls:next':'Следующая страница списка', 'ls:all':'Показать все скрытые фигуры', 'nav:view':'Назад на страницу «Вид»', 'sec:on':'Включить или выключить сечение', 'sec:flip':'Какую сторону оставить: до плоскости или после', 'sec:ctr':'Поставить плоскость по центру фигур', 'sec:min':'Плоскость к началу модели по этой оси', 'sec:max':'Плоскость к концу модели по этой оси', help:'Показать памятку по управлению перед вами', page:'Переключить страницу: правка или вид и проект', 'v:wire':'Каркас: показать рёбра сетки', 'v:xray':'Рентген: все фигуры полупрозрачные', 'v:shade':'Тени от фигур на столе', 'v:fit':'Подогнать стол так, чтобы все фигуры были перед вами', 'v:ruler':'Линейка: курок на двух точках — расстояние в мм', 'v:vig':'Виньетка: затемняет края при движении, меньше укачивает', 'v:prev':'Выбрать предыдущую фигуру', 'v:next':'Выбрать следующую фигуру', 'v:save':'Сохранить проект в файл (.m3d)', 'v:shot':'Снимок того, что вы видите: через 3 секунды, чтобы успеть посмотреть куда нужно. Файл PNG в «Загрузках» очков', 'v:stl':'Сохранить STL для печати: выбранные или все', 'v:all':'Выбрать все фигуры', 'v:clear':'Снять выбор', 'ar:place':'Навести луч на настоящий стол или пол и нажать курок: стол с фигурами встанет туда', 'ar:free':'Снять закрепление: стол снова можно двигать свободно', 'bg:next':'Следующий фон: день, закат, студия, ночь, космос', 'bg:rnd':'Случайная панорама из интернета (Poly Haven, CC0)', 'bg:own':'Загрузить свою панораму 2:1 (jpg, png, hdr)', 'bg:lit':'Свет и блики на фигурах от выбранного фона', 'bg:q':'Размер панорамы из сети: 1K быстрее, 4K по умолчанию, 8K самая чёткая, но тяжёлая (если файла нет — берётся ближайший)', select:'Выбор: курок на фигуре выбирает её', move:'Двигать: тяните фигуру по столу', lift:'Поднять: тяните фигуру вверх или вниз', rotate:'Вращать: вокруг оси, выбранной ниже', scale:'Размер: увеличивает от центра, шаг 5 %',
   tweak:'Сдвинуть: грань, ребро или угол', press:'Вытянуть: тянуть грань вдоль нормали', fillet:'Скругление: выберите рёбра и задайте радиус', chamfer:'Фаска: выберите рёбра и задайте размер', shell:'Оболочка: сделать фигуру полой',
   stab:'Стабилизация луча: гасит дрожь руки. Сильная — точнее, но с лёгкой задержкой', geo:'Привязка к фигурам: края и центры выравниваются по соседним фигурам и столу', hand:'Поменять руки местами: указатель и палитра', reset:'Вернуть размер и положение стола', multi:'Включено: курок добавляет фигуру в выбор', undo:'Отменить последнее действие', redo:'Вернуть отменённое действие', dup:'Копировать выбранное', del:'Удалить выбранное',
   ok:'Применить операцию', no:'Отменить операцию', 'c:add':'Объединить выбранные в одну фигуру', 'c:sub':'Вычесть остальные из первой выбранной', 'c:int':'Оставить только общую часть', grp:'Сгруппировать выбранные',
@@ -6937,8 +7459,19 @@ function xrLayout(){
     b4('ms:keep', 'Запомнить', 146, 2, { disabled:!(XR.rl && XR.rl.pts.length >= 2) }); b4('ms:edge', 'До края', 146, 3, { disabled:!selection.length });
     b4('ms:clr', 'Стереть всё', 256, 0, { disabled:!XR.ms.length }); b4('ms:seat', 'Сидя', 256, 1, { active:XR.seat });
     b4('ms:wr', 'Запястье', 256, 2, { active:XR.wrist }); L.push({ id:'ms:n', label:'Замеров: ' + XR.ms.length, x:col(3), y:256, w:cw, h:96, small:true, disabled:true });
-    b4('ms:vig', 'Виньетка', 366, 0, { active:XR.vig });
+    b4('ms:vig', 'Виньетка', 366, 0, { active:XR.vig }); b4('nav:note', 'Заметки ▸', 366, 1, { active:XR.nt !== null || NOTES.length > 0 });
     L.push({ id:'nav:view', label:'◂ Вид', x:gx, y:586, w:XR_PW - gx * 2, h:64, small:true });
+    return L;
+  }
+  if (XR.page === 'note' && !o) {
+    const b4 = (id, label, y, k, extra = {}) => L.push(Object.assign({ id, label, x:col(k), y, w:cw, h:96, small:true }, extra));
+    [['nt:ptr', 'Указка'], ['nt:pen', 'Рисовать'], ['nt:txt', 'Текст'], ['nt:era', 'Ластик']].forEach(([id, label], k) => b4(id, label, 146, k, { active:XR.nt === id.slice(3) }));
+    b4('nt:col', 'Цвет ' + (XR.nci + 1) + '/' + XR_COLORS.length, 256, 0); b4('nt:thin', 'Тоньше', 256, 1); b4('nt:thick', 'Толще', 256, 2);
+    b4('nt:vis', notesVis ? 'Скрыть' : 'Показать', 256, 3, { active:!notesVis });
+    b4('nt:dim', 'Размер', 366, 0, { active:XR.nt === 'dim' }); b4('nt:bbox', 'Габариты', 366, 1, { disabled:!selection.length });
+    b4('nt:undo', 'Убрать посл.', 366, 2, { disabled:!NOTES.length }); b4('nt:clr', 'Стереть все', 366, 3, { disabled:!NOTES.length });
+    L.push({ id:'nt:n', label:'Заметок: ' + NOTES.length, x:col(0), y:476, w:cw, h:80, small:true, disabled:true });
+    L.push({ id:'nav:meas', label:'◂ Замеры', x:gx, y:586, w:XR_PW - gx * 2, h:64, small:true });
     return L;
   }
   if (XR.page === 'mech' && !o) {
@@ -6962,10 +7495,10 @@ function xrLayout(){
   }
   if (XR.page === 'prt' && !o) {
     const b4 = (id, label, y, k, extra = {}) => L.push(Object.assign({ id, label, x:col(k), y, w:cw, h:96, small:true }, extra)), bs = bedSize(), h = prtCurH();
-    L.push({ id:'pr:area', label:'Область печати: ' + (PRT.area ? 'вкл' : 'выкл'), x:gx, y:146, w:cw * 2 + gap, h:96, small:true, active:PRT.area });
+    b4('pr:area', 'Область: ' + (PRT.area ? 'вкл' : 'выкл'), 146, 0, { active:PRT.area }); b4('pr:fix', 'Починка', 146, 1, { disabled:!printable(visibleItems()).length });
     b4('pr:dev', bs[0] + '×' + bs[1] + '×' + bs[2], 146, 2); b4('pr:bed', 'Под стол', 146, 3, { disabled:!h });
     b4('pr:chk', 'Проверить', 256, 0); b4('pr:clr', 'Убрать', 256, 1, { disabled:!PRT.res });
-    L.push({ id:'pr:hv', label:'Высота ' + r2(h) + ' мм', x:col(2), y:256, w:cw * 2 + gap, h:96, small:true, disabled:true });
+    b4('pr:est', 'Оценка', 256, 2, { disabled:!printable(visibleItems()).length }); L.push({ id:'pr:hv', label:r2(h) + ' мм', x:col(3), y:256, w:cw, h:96, small:true, disabled:true });
     [['−5', -5], ['−1', -1], ['+1', 1], ['+5', 5]].forEach(([l, v], i) => b4('pr:d:' + v, l, 366, i, { disabled:!h }));
     [20, 40, 60, 100].forEach((v, i) => b4('pr:h:' + v, v + ' мм', 476, i, { disabled:!h }));
     L.push({ id:'nav:bld', label:'Детали и опоры ▸', x:gx, y:584, w:(XR_PW - gx * 2 - gap) / 2, h:56, small:true });
@@ -7077,6 +7610,7 @@ function xrHint(){
   if (XR.page === 'bld' && !o) return selection.length ? 'Деталь ставится рядом с фигурой. Подставка и полость — для одной фигуры, штифт и шарнир — для двух касающихся, разрез — для одной' : 'Выберите фигуру. Детали можно ставить и без выбора — они появятся у центра стола';
   if (XR.page === 'prt' && !o) return PRT.msg && PRT.res ? PRT.msg : 'Печать: «Проверить» подсветит проблемы, кнопки высоты меняют размер выбранных фигур (или всех).';
   if (XR.page === 'mat' && !o) return selection.length ? 'Выберите материал. Видео: встаньте так, как хотите снять — через 3 секунды стол сделает полный оборот.' : 'Выберите фигуру, чтобы поменять материал. Видео записывается и без выбора.';
+  if (XR.page === 'note' && !o) return XR.nt ? NT_TIPS[XR.nt] : 'Заметки: выберите инструмент — указка, рисование в воздухе, подпись или ластик. Цвет и толщина — кнопками ниже.';
   if (XR.page === 'meas' && !o) return XR.angM ? 'Угол: курок на первой грани, затем на второй.' : XR.ruler ? 'Линейка: курок на первой точке, затем на второй. «Запомнить» оставит замер.' : 'Замеры: включите линейку или угол, либо «До края» для выбранных фигур.';
   if (XR.page === 'view' && !o) return XR.ruler ? 'Линейка: курок на первой точке, затем на второй. Третье нажатие — заново.' : 'Страница «Вид»: подсветка, линейка, цвет, сохранение. Вернуться — «◂ Правка».';
   if (XR.live) return XR.live;
@@ -7101,7 +7635,7 @@ function xrDraw(){
   c.fillStyle = XRC.mut; c.font = '600 20px system-ui, "Segoe UI", Roboto, sans-serif';
   const sec = (t, y) => { c.fillText(t.split('').join(' '), 28, y); };
   const vw = XR.page === 'view' && !o;
-  if (!(XR.pad || XR.kb)) sec(o ? 'ИНСТРУМЕНТЫ' : ({ view:'ВИД', list:'СПИСОК ФИГУР', sec:'СЕЧЕНИЕ', gfx:'ГРАФИКА', proj:'ПРОЕКТЫ', bld:'ДЕТАЛИ И ПЕЧАТЬ', mech:'МЕХАНИКА' })[XR.page] || 'ИНСТРУМЕНТЫ', 132);
+  if (!(XR.pad || XR.kb)) sec(o ? 'ИНСТРУМЕНТЫ' : ({ note:'ЗАМЕТКИ', view:'ВИД', list:'СПИСОК ФИГУР', sec:'СЕЧЕНИЕ', gfx:'ГРАФИКА', proj:'ПРОЕКТЫ', bld:'ДЕТАЛИ И ПЕЧАТЬ', mech:'МЕХАНИКА' })[XR.page] || 'ИНСТРУМЕНТЫ', 132);
   if (vw && !(XR.pad || XR.kb)) { sec('ЦВЕТ ВЫБРАННОГО', 424); sec('ПРОЕКТ', 522); sec(XR.mr ? 'СМЕШАННАЯ РЕАЛЬНОСТЬ' : 'ФОН ОКРУЖЕНИЯ', 650); c.fillStyle = XRC.mut; c.font = '500 22px system-ui, "Segoe UI", Roboto, sans-serif'; c.textAlign = 'right'; c.fillText(selection.length ? 'выбрано: ' + selection.length + ' · ' + selection[0].name : 'ничего не выбрано', XR_PW - 28, 424); c.textAlign = 'left'; }
   if (XR.kb) {
     xrRR(c, 24, 130, XR_PW - 48, 96, 22); c.fillStyle = '#0d1522'; c.fill(); c.lineWidth = 2; c.strokeStyle = XRC.line; c.stroke();
@@ -7177,7 +7711,7 @@ function xrBuildUI(){
 }
 function xrPanelSync(){
   const sig = [XR.tool, XR.prim, XR.lefty, faceOp ? faceOp.tool + faceOp.val + faceOp.delta.join(',') + XR.axis + '|' + faceOp.picks.length + (faceOp.item ? faceOp.item.name : '') : '-', XR.hoverBtn, XR.note, performance.now() - XR.noteT < 6000,
-    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.angM, XR.photoStyle, XR.cap, XR.recFmt, XR.tool, XR.sm, XR.sr, XR.tubeR, XR.tubeTaper, MECH.size, MECH.L, MECH.z1, MECH.mn, MECH.beta, BRG.preset, BRG.d, BRG.D, BRG.B, BLD.sz, BLD.text, BLD.shape, BLD.engr, BLD.axis, BLD.pct, BLD.part, XR.cp.axis, XR.cp.n, XR.cp.gap, XR.cp.edge, PRT.area, !!PRT.res, PRT.bad || 0, P3D.printer, selMat(), XR.rec ? XR.rec.i >> 3 : 0, XR.recAt ? Math.ceil((XR.recAt - performance.now()) / 1000) : 0, XR.ms.length, XR.seat, XR.wrist, XR.rl ? XR.rl.pts.length : 0, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.fl, XR.gq, XR.kb ? XR.kb.text + XR.kb.lang + XR.kb.shift : '', XR.slotsV, xrCf('del'), xrCf('new'), xrCf('open:auto'), xrCf('open:1'), xrCf('open:2'), xrCf('open:3'), xrCf('open:4'), xrCf('open:5'), xrCf('save1'), xrCf('save2'), xrCf('save3'), xrCf('save4'), xrCf('save5'), performance.now() < (XR.undoUntil || 0), XR.sec.on, XR.sec.axis, XR.sec.flip, Math.round(XR.sec.pos * 10), XR.page === 'list' ? XR.lp + '|' + objects.children.map(o => o.name + (o.visible ? 1 : 0)).join() + '|' + selection.length : '', XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, XR.shotAt ? Math.ceil((XR.shotAt - performance.now()) / 1000) : 0, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
+    hist.idx, hist.stack.length, selection.length, selection[0] ? selection[0].name : '', XR.multi, XR.stab, XR.geo, XR.page, XR.wire, XR.xray, XR.shade, XR.ruler, XR.angM, XR.photoStyle, XR.cap, XR.recFmt, XR.tool, XR.sm, XR.sr, XR.tubeR, XR.tubeTaper, XR.nt, XR.nci, XR.nr, !!XR.nd, NOTES.length, notesVis, MECH.size, MECH.L, MECH.z1, MECH.mn, MECH.beta, BRG.preset, BRG.d, BRG.D, BRG.B, BLD.sz, BLD.text, BLD.shape, BLD.engr, BLD.axis, BLD.pct, BLD.part, XR.cp.axis, XR.cp.n, XR.cp.gap, XR.cp.edge, PRT.area, !!PRT.res, PRT.bad || 0, P3D.printer, selMat(), XR.rec ? XR.rec.i >> 3 : 0, XR.recAt ? Math.ceil((XR.recAt - performance.now()) / 1000) : 0, XR.ms.length, XR.seat, XR.wrist, XR.rl ? XR.rl.pts.length : 0, XR.vig, XR.bg.idx, XR.bg.kind, XR.bg.name, XR.bg.lit, XR.bg.q, XR.bg.busy, XR.fl, XR.gq, XR.kb ? XR.kb.text + XR.kb.lang + XR.kb.shift : '', XR.slotsV, xrCf('del'), xrCf('new'), xrCf('open:auto'), xrCf('open:1'), xrCf('open:2'), xrCf('open:3'), xrCf('open:4'), xrCf('open:5'), xrCf('save1'), xrCf('save2'), xrCf('save3'), xrCf('save4'), xrCf('save5'), performance.now() < (XR.undoUntil || 0), XR.sec.on, XR.sec.axis, XR.sec.flip, Math.round(XR.sec.pos * 10), XR.page === 'list' ? XR.lp + '|' + objects.children.map(o => o.name + (o.visible ? 1 : 0)).join() + '|' + selection.length : '', XR.place, !!(XR.ar && XR.ar.anchor), XR.mr, XR.shotAt ? Math.ceil((XR.shotAt - performance.now()) / 1000) : 0, selection.length ? selection[0].userData && selection[0].userData.color : '', XR.raxis, XR.live, XR.pad ? XR.pad.text : '', faceOp ? faceOp.err : ''].join('~');
   if (sig !== XR.sig) { XR.sig = sig; xrDraw(); }
 }
 
@@ -7358,6 +7892,8 @@ async function xrPress(b){
   if (id === 'ph:st') { const k = ['light', 'dark', 'warm'], i = k.indexOf(XR.photoStyle); XR.photoStyle = k[(i + 1) % 3]; return xrNote('Фон кадра: ' + PHOTO_STYLES[XR.photoStyle][0]); }
   if (id === 'ph:cap') { XR.cap = !XR.cap; return xrNote(XR.cap ? 'Подпись с названием и размерами будет на кадре, видео и GIF' : 'Без подписи'); }
   if (id.startsWith('ms:')) return xrMsPress(id.slice(3));
+  if (id.startsWith('nt:')) return xrNtPress(id.slice(3));
+  if (id === 'nav:note') { XR.page = 'note'; return; }
   if (id === 'nav:proj') { XR.page = 'proj'; xrSlotsRefresh(); return; }
   if (id.startsWith('pj:')) return xrProjPress(id.slice(3));
   if (id === 'nav:gfx') { XR.page = 'gfx'; return; }
@@ -7936,6 +8472,122 @@ function xrAnglePick(h){
   const ang = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(A[0].n.dot(A[1].n), -1, 1)));
   xrMsAdd({ a:A[0].p, b:A[1].p, color:XR_MSC.a, text:'Угол граней: ' + (Math.round((180 - ang) * 10) / 10) + '°' }); A.length = 0; xrPulse(xrPointer(), 0.5, 40); xrNote('Угол замерен и оставлен на столе');
 }
+/* ---- VR: лазерная указка и заметки в воздухе (страница «Заметки») ---- */
+XR.nd = null; XR.nt = null; XR.nci = 0; XR.nr = 0.0015; XR.lzTrail = []; XR.lz = null; XR.np = null;
+const NT_TIPS = { ptr:'Указка: красная точка там, куда целитесь. Курок — след, он гаснет через 3 секунды.', pen:'Рисовать: курок и рука — линия в воздухе перед контроллером.', txt:'Текст: курок на точке — откроется клавиатура. Подпись остаётся у этой точки.', era:'Ластик: наведите луч на линию или подпись и нажмите курок.', dim:'Размер: курок на первой точке, затем на второй — появится линия с подписью в мм. Почти ровные линии выравниваются по осям.' };
+const ntOn = () => XR.page === 'note' && XR.nt && !faceOp;
+function xrNtPress(id){
+  if (id === 'bbox') { if (!selection.length) return xrErr('Сначала выберите фигуру'); const n = notesBBoxDims(selBox(), XR_COLORS[3]); notesVis = true; notesG.visible = true; return xrNote('Габаритные размеры: ' + n + ' линии'); }
+  if (['ptr', 'pen', 'txt', 'era', 'dim'].includes(id)) { XR.nd = null; XR.nt = XR.nt === id ? null : id; xrNtClearVis(); return xrNote(XR.nt ? NT_TIPS[id] : 'Инструмент выключен'); }
+  if (id === 'col') { XR.nci = (XR.nci + 1) % XR_COLORS.length; return; }
+  if (id === 'thin') { XR.nr = Math.max(0.0006, XR.nr / 1.4); return; }
+  if (id === 'thick') { XR.nr = Math.min(0.01, XR.nr * 1.4); return; }
+  if (id === 'vis') { notesVis = !notesVis; notesG.visible = notesVis; return xrNote(notesVis ? 'Заметки показаны' : 'Заметки скрыты'); }
+  if (id === 'undo') { if (!NOTES.length) return xrNote('Заметок нет'); NOTES.pop(); notesRebuild(); return xrNote('Последняя заметка убрана'); }
+  if (id === 'clr') { if (!NOTES.length) return xrNote('Заметок нет'); notesClear(); return xrNote('Заметки стёрты'); }
+}
+function xrNtClearVis(){
+  XR.nd = null; if (XR.ndv) { XR.ndv.removeFromParent(); XR.ndv.material.dispose(); XR.ndv = null; }
+  if (XR.np) { XR.np.removeFromParent(); XR.np.geometry.dispose(); XR.np.material.dispose(); XR.np = null; }
+  if (XR.lz) { XR.lz.removeFromParent(); XR.lz.traverse(c => { c.geometry && c.geometry.dispose(); c.material && c.material.dispose(); }); XR.lz = null; }
+  if (XR.lzTr) { XR.lzTr.removeFromParent(); XR.lzTr.geometry.dispose(); XR.lzTr.material.dispose(); XR.lzTr = null; }
+  XR.lzTrail.length = 0;
+  try { const p = xrPointer(); if (p && p.userData.beam) { p.userData.beam.visible = true; p.userData.tip.visible = true; } } catch (_) {}
+}
+function xrNtPoint(h){
+  if (h && h.kind === 'scene') return h.h.point.clone();
+  if (h && h.kind === 'ground') return h.p.clone();
+  return null;
+}
+function xrNtDown(h){
+  if (XR.nt === 'ptr') { XR.drag = { kind:'ptrt' }; return; }
+  if (XR.nt === 'pen') { if (!XR.o) return; XR.drag = { kind:'npen', pts:[xrPenPos()], moved:false }; xrPulse(xrPointer(), 0.3, 20); return; }
+  if (XR.nt === 'dim') {
+    const p = xrNtPoint(h); if (!p) return xrNote('Наведите луч на фигуру или стол');
+    if (!XR.nd) { XR.nd = p; xrPulse(xrPointer(), 0.3, 20); return xrNote('Первая точка есть. Теперь вторая.'); }
+    const b = dimSnap(XR.nd, p), f = v => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)];
+    if (notesAdd({ k:'d', c:XR_COLORS[XR.nci], a:f(XR.nd), b:f(b), r:+Math.max(0.3, XR.nr / XR.scale * 0.5).toFixed(2) })) { xrPulse(xrPointer(), 0.5, 40); xrNote('Размер: ' + dimText(XR.nd.distanceTo(b))); } else xrNote('Точки слишком близко');
+    XR.nd = null; return;
+  }
+  if (XR.nt === 'era') {
+    const i = notesNearest(vrRay.ray, 0.025 / XR.scale);
+    if (i < 0) return xrNote('Рядом с лучом заметок нет');
+    NOTES.splice(i, 1); notesRebuild(); xrPulse(xrPointer(), 0.5, 40); return xrNote('Заметка стёрта');
+  }
+  if (XR.nt === 'txt') {
+    const p = xrNtPoint(h) || xrPenPos(), col = XR_COLORS[XR.nci], r = XR.nr / XR.scale;
+    xrOpenKb('Текст заметки', '', t => {
+      const q = p.clone(); q.z += 0.05 / XR.scale;
+      notesAdd({ k:'t', c:col, p:[p.x, p.y, p.z].map(v => +v.toFixed(2)), q:[q.x, q.y, q.z].map(v => +v.toFixed(2)), s:t.slice(0, 80), r:+Math.max(0.3, r * 0.8).toFixed(2) });
+      xrNote('Подпись добавлена');
+    });
+  }
+}
+function xrNtStep(d){
+  if (d.kind !== 'npen') return;
+  const p = xrPenPos(), L = d.pts[d.pts.length - 1]; if (p.distanceTo(L) < 0.006 / XR.scale) return;
+  d.pts.push(p); d.moved = true; xrPulse(xrPointer(), 0.06, 6);
+  if (d.pts.length >= 3 && d.pts.length < NOTE_MAX_PTS) {
+    const pts = xrTubeSmooth(d.pts), g = tubeGeometry({ pts:pts.map(v => [v.x, v.y, v.z]), r:XR.nr / XR.scale, r2:XR.nr / XR.scale, seg:6 });
+    if (!XR.np) { XR.np = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color:XR_COLORS[XR.nci] })); XR.np.frustumCulled = false; XR.np.raycast = () => {}; scene.add(XR.np); }
+    else { XR.np.geometry.dispose(); XR.np.geometry = g; }
+  }
+}
+function xrNtEnd(d){
+  if (d.kind === 'ptrt') return;
+  if (XR.np) { XR.np.removeFromParent(); XR.np.geometry.dispose(); XR.np.material.dispose(); XR.np = null; }
+  if (d.pts.length < 3) return xrNote('Линия слишком короткая — проведите рукой подальше');
+  let pts = xrTubeSmooth(d.pts).map(v => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)]);
+  while (pts.length > NOTE_MAX_PTS) pts = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1);
+  if (notesAdd({ k:'l', c:XR_COLORS[XR.nci], r:+(XR.nr / XR.scale).toFixed(3), p:pts })) { notesVis = true; notesG.visible = true; xrPulse(xrPointer(), 0.4, 30); xrNote('Линия добавлена (заметок: ' + NOTES.length + ')'); }
+}
+function notesUpdate(){
+  const on = ntOn(), ptr = xrPointer(), beam = ptr && ptr.userData.beam, tip = ptr && ptr.userData.tip;
+  const laser = on && XR.nt === 'ptr', h = XR.hit, col = XR_COLORS[XR.nci];
+  if (!laser || !XR.o) {
+    if (XR.lz) XR.lz.visible = false;
+    if (beam && !beam.visible) { beam.visible = true; if (tip) tip.visible = true; }
+  } else {
+    const hp = xrNtPoint(h), onPanel = h && (h.kind === 'panel' || h.kind === 'handle');
+    if (onPanel) { if (XR.lz) XR.lz.visible = false; if (beam) { beam.visible = true; if (tip) tip.visible = true; } }
+    else {
+      if (!XR.lz) {
+        const g = new THREE.Group(), mt = () => new THREE.MeshBasicMaterial({ color:col, depthTest:false, transparent:true, opacity:.9 });
+        const b = new THREE.Mesh(_noteCyl, mt()), dt = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), mt());
+        b.renderOrder = dt.renderOrder = 127; b.frustumCulled = dt.frustumCulled = false; b.raycast = dt.raycast = () => {};
+        g.add(b, dt); g.userData = { b, dt }; scene.add(g); XR.lz = g;
+      }
+      const { b, dt } = XR.lz.userData, end = hp || XR.o.clone().addScaledVector(XR.d, 3 / XR.scale), len = XR.o.distanceTo(end);
+      b.material.color.setHex(col); dt.material.color.setHex(col); XR.lz.visible = true;
+      const dir = new THREE.Vector3().subVectors(end, XR.o).normalize();
+      b.position.copy(XR.o).addScaledVector(dir, len / 2); b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); b.scale.set(0.0012 / XR.scale, len, 0.0012 / XR.scale);
+      dt.position.copy(end); dt.scale.setScalar(hp ? 0.006 / XR.scale : 0.0001); dt.visible = !!hp;
+      if (beam) { beam.visible = false; if (tip) tip.visible = false; }
+      if (hp && XR.drag && XR.drag.kind === 'ptrt') {
+        const T = XR.lzTrail, L = T[T.length - 1];
+        if (!L || L.p.distanceTo(hp) > 0.004 / XR.scale) T.push({ p:hp, t:performance.now() });
+      }
+    }
+  }
+  if (on && XR.nt === 'dim' && XR.nd) {
+    const hp = xrNtPoint(h);
+    if (hp) {
+      const b = dimSnap(XR.nd, hp), d = b.clone().sub(XR.nd), len = d.length() || 1e-6;
+      if (!XR.ndv) { XR.ndv = new THREE.Mesh(_noteCyl, new THREE.MeshBasicMaterial({ color:col, depthTest:false, transparent:true, opacity:.8 })); XR.ndv.renderOrder = 127; XR.ndv.frustumCulled = false; XR.ndv.raycast = () => {}; scene.add(XR.ndv); }
+      XR.ndv.visible = true; XR.ndv.material.color.setHex(col); XR.ndv.position.copy(XR.nd).addScaledVector(d, 0.5); XR.ndv.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); XR.ndv.scale.set(0.0008 / XR.scale, len, 0.0008 / XR.scale);
+      const now2 = performance.now(); if (now2 - (XR.ndT || 0) > 250) { XR.ndT = now2; xrNote('Длина: ' + dimText(len)); }
+    } else if (XR.ndv) XR.ndv.visible = false;
+  } else if (XR.ndv) XR.ndv.visible = false;
+  const T = XR.lzTrail, now = performance.now();
+  while (T.length && now - T[0].t > 3000) T.shift();
+  if (T.length >= 2 && T.length !== XR.lzN) {
+    XR.lzN = T.length;
+    const g = tubeGeometry({ pts:T.map(e => [e.p.x, e.p.y, e.p.z]), r:0.0025 / XR.scale, r2:0.0025 / XR.scale, seg:6 });
+    if (!XR.lzTr) { XR.lzTr = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color:col, depthTest:false, transparent:true, opacity:.85 })); XR.lzTr.renderOrder = 126; XR.lzTr.frustumCulled = false; XR.lzTr.raycast = () => {}; scene.add(XR.lzTr); }
+    else { XR.lzTr.geometry.dispose(); XR.lzTr.geometry = g; XR.lzTr.material.color.setHex(col); }
+    XR.lzTr.visible = true;
+  } else if (T.length < 2) { XR.lzN = 0; if (XR.lzTr) XR.lzTr.visible = false; }
+}
 function xrMsPress(id){
   if (id === 'ruler') { XR.ruler = !XR.ruler; XR.angM = false; XR.am.length = 0; if (!XR.ruler) xrRulerClear(); return xrNote(XR.ruler ? 'Линейка: курок на двух точках' : 'Линейка выключена'); }
   if (id === 'ang') { XR.angM = !XR.angM; XR.am.length = 0; if (XR.angM) { XR.ruler = false; xrRulerClear(); } return xrNote(XR.angM ? 'Угол: курок на двух гранях' : 'Угол выключен'); }
@@ -7975,6 +8627,12 @@ function xrPrtPress(id){
   if (id === 'dev') { PRT.sig = ''; return xrNote(prtCycleBed()); }
   if (id === 'chk') { xrNote('Проверяю…'); const m = prtCheck(); xrPulse(xrPointer(), 0.4, 40); return xrNote(m); }
   if (id === 'clr') { prtClearIssues(); return xrNote('Подсветка убрана'); }
+  if (id === 'fix') { xrNote('Чиню сетку…'); xrPulse(xrPointer(), 0.3, 30); xrFixRun().then(m => { xrNote(m); xrPulse(xrPointer(), 0.5, 40); }); return; }
+  if (id === 'est') {
+    const its = selection.length && printable(selection).length ? printable(selection) : printable(visibleItems()); if (!its.length) return xrErr('Нет фигур для печати');
+    const e = estimate(analyze3D(its)); xrPulse(xrPointer(), 0.4, 40);
+    return xrNote(`${selection.length ? 'Выбранное' : 'Всё'}: ${e.g.toFixed(1)} г ${P3D.mat} · ${fmtTime(e.min)} · ${e.cost.toFixed(e.cost < 100 ? 1 : 0)} грн (материал ${e.matCost.toFixed(1)} + свет ${e.elec.toFixed(1)}). Цены и скорость — в окне «Печать на 3D-принтер» на компьютере.`);
+  }
   if (id === 'bed') return xrNote(prtFitBed());
   if (id.startsWith('d:')) return xrNote(prtHeight(prtCurH() + +id.slice(2)));
   if (id.startsWith('h:')) return xrNote(prtHeight(+id.slice(2)));
@@ -8041,6 +8699,7 @@ function xrScPress(id){
 function xrToolUpdate(){
   let pos = null, r = 0;
   if (XR.tool === 'tube' && !faceOp && XR.o) { pos = xrPenPos(); r = XR.tubeR / XR.scale; }
+  else if (ntOn() && XR.nt === 'pen' && XR.o) { pos = xrPenPos(); r = XR.nr / XR.scale * 1.6; }
   else if (XR.tool === 'sculpt' && !faceOp) {
     const d = XR.drag;
     if (d && d.kind === 'sculpt') pos = d.cur; else if (XR.hit && XR.hit.kind === 'scene') pos = XR.hit.h.point;
@@ -8256,6 +8915,7 @@ function xrDown(){
     else xrNote('Поверхность не найдена — наведите луч на стол или пол');
     return;
   }
+  if (ntOn()) return xrNtDown(h);
   if (XR.angM && !faceOp) return xrAnglePick(h);
   if (XR.ruler && !faceOp) {
     const p = h.kind === 'scene' ? h.h.point.clone() : h.kind === 'ground' ? h.p.clone() : null;
@@ -8308,6 +8968,7 @@ function xrUp(){
   XR.trig = false; const d = XR.drag; XR.drag = null;
   XR.live = '';
   if (d && d.kind === 'tube') { xrTubeEnd(d); return; }
+  if (d && (d.kind === 'npen' || d.kind === 'ptrt')) { xrNtEnd(d); return; }
   if (d && d.kind === 'sculpt') { xrSculptEnd(d); return; }
   if (d && d.kind === 'box') {
     if (d.moved) {
@@ -8358,6 +9019,8 @@ function xrDragStep(){
   const d = XR.drag; if (!d || !XR.trig) return;
   const thr = 0.015 / XR.scale;
   if (d.kind === 'tube') return xrTubeStep(d);
+  if (d.kind === 'npen') return xrNtStep(d);
+  if (d.kind === 'ptrt') return;
   if (d.kind === 'sculpt') return xrSculptStep(d);
   if (d.kind === 'box') { const P = new THREE.Vector3(); if (!vrRay.ray.intersectPlane(new THREE.Plane(_z.clone(), -d.p0.z), P)) return; d.p1.copy(P); if (d.p1.distanceTo(d.p0) > 4) d.moved = true; return; }
   if (d.kind === 'draw') {
@@ -8604,7 +9267,7 @@ function xrLoop(){
   XR.pos.y = THREE.MathUtils.clamp(XR.pos.y, 0.1, 3);
   tc.visible = false;                                       // манипулятор программы в VR не нужен
   xrNoCull();
-  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrOverlayUpdate(); xrArUpdate(); xrRulerUpdate(); xrMsUpdate(); prtTick(); xrToolUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); xrPerf(); if (XR.helpM && XR.helpM.visible && performance.now() > XR.helpT) xrHelpHide(); }
+  try { xrInteract(); xrEnvUpdate(); xrHandleUpdate(); xrDimUpdate(); xrGuideUpdate(); xrOverlayUpdate(); xrArUpdate(); xrRulerUpdate(); xrMsUpdate(); prtTick(); xrToolUpdate(); notesUpdate(); xrVigUpdate(); if ((XR.vf = (XR.vf + 1) % 20) === 0) xrViewApply(); xrPanelSync(); xrPerf(); if (XR.helpM && XR.helpM.visible && performance.now() > XR.helpT) xrHelpHide(); }
   catch (err) { if (!XR.warned) { XR.warned = true; console.error(err); xrNote('Ошибка в VR: ' + (err.message || err)); } xrApplyRig(); xrRig.updateMatrixWorld(true); }
   if (XR.shotAt && performance.now() >= XR.shotAt) { XR.shotAt = 0; XR.shot = true; }
   if (XR.recAt && performance.now() >= XR.recAt) { XR.recAt = 0; try { xrRecInit(); } catch (err) { XR.rec = null; xrErr('Видео не началось: ' + (err && err.message || err)); } }
@@ -8645,6 +9308,7 @@ function xrOnEnd(){
   if (faceOp) cancelFaceOp(false);
   if (XR.drag && XR.drag.kind === 'sculpt') { try { xrSculptEnd(XR.drag); } catch (_) {} }
   xrTubeClear(); if (XR.pen) { XR.pen.removeFromParent(); XR.pen = null; }
+  try { XR.nt = null; xrNtClearVis(); } catch (_) {}
   XR.drag = null; XR.trig = false; XR.sq = [false, false]; XR.g = null; XR.pad = null;
   const old = hovered; hovered = null; if (old) paint(old);
   if (xrModels) xrModels.forEach(g => g.removeFromParent());
