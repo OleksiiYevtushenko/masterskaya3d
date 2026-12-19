@@ -537,6 +537,7 @@ try { Object.assign(SET, JSON.parse(localStorage.getItem('m3d.settings') || '{}'
 function saveSet(){ try { localStorage.setItem('m3d.settings', JSON.stringify(SET)); } catch (_) {} }
 let step8Ready = false;
 let faceOp = null;
+let holeOp = null;        // режим «отверстия в грани»
 let step9Ready = false;              // шаг 9: операция с гранями/рёбрами
 const ICON = {
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -672,14 +673,18 @@ const TOOLS = [
     {label:'Автоподдержки…', action:() => bldSupportDialog()},
     {label:'Сделать полой (для смолы)…', action:() => bldHollowDialog()},
     {label:'Проверить толщину стенок…', action:() => bldWallsDialog()},
-    {label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog()}]},
+    {label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog()},
+    {label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog()},
+    {label:'Тест-плита допусков…', action:() => tolPlateDialog()},
+    {label:'Профиль принтера (допуски)…', action:() => tolProfileDialog()}]},
   {name:'Механика', icon:'modify', items:[
     {label:'Шестерня и пара шестерён…', action:() => mechGearDialog()},
     {label:'Болт, гайка, шайба…', action:() => mechFastDialog()},
     {label:'Труба или муфта с резьбой…', action:() => mechTubeDialog()},
     {label:'Банка с крышкой…', action:() => mechJarDialog()},
     {label:'Заклёпка…', action:() => mechRivetDialog()},
-    {label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog()}]}
+    {label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog()},
+    {label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog()}]}
 ];
 const FILE_MENU = [
   {label:'Новый проект', icon:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', action:() => newProject()},
@@ -973,6 +978,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Enter' && combine && e.target.tagName !== 'BUTTON') { e.preventDefault(); execCombine(); return; }
   if (e.key === 'Enter' && buildOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); execBuild(); return; }
   if (e.key === 'Enter' && arrayOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); execArray(); return; }
+  if (e.key === 'Enter' && holeOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); holeApply(); return; }
   if (e.key === 'Enter' && faceOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); applyFaceOp(); return; }
   if (e.key === 'F1') { e.preventDefault(); showHelp(); return; }
   if (e.key === 'F2') { e.preventDefault(); const o = sel1(); if (o) renameDialog(o); return; }
@@ -2240,9 +2246,9 @@ function makeGhost(type){
   return g;
 }
 // режимы: установка фигуры, привязка граней, комбинирование, эскиз, выдавливание/вращение
-const anyMode = () => !!(tubing || placing || snapFace || combine || sketching || buildOp || faceOp || (step8Ready && (arrayOp || measuring)));
+const anyMode = () => !!(tubing || placing || snapFace || combine || sketching || buildOp || faceOp || holeOp || (step8Ready && (arrayOp || measuring)));
 let tubing = null;
-function cancelModes(){ cancelTube(); cancelPlace(); cancelSnapFace(); cancelCombine(); cancelSketch(); cancelBuild(); if (step8Ready) { cancelArray(); cancelMeasure(); cancelFaceOp(); } }
+function cancelModes(){ cancelHoleOp(); cancelTube(); cancelPlace(); cancelSnapFace(); cancelCombine(); cancelSketch(); cancelBuild(); if (step8Ready) { cancelArray(); cancelMeasure(); cancelFaceOp(); } }
 function startPlace(type){
   cancelModes(); select(null);
   if (navMode !== 'select') setNavMode(navMode);
@@ -4402,8 +4408,10 @@ function renderCtx(){
   const tools = only('face') ? (k.face === 1 ? ['press', 'tweak', 'shell'] : ['tweak', 'shell'])
               : only('edge') ? ['fillet', 'chamfer', 'tweak'] : ['tweak'];
   ctxEl.innerHTML = `<span class="ctxlbl">Выбрано: <b>${what}</b><small>Ctrl + щелчок — добавить · Esc — снять</small></span>` +
-    tools.map(t => `<button data-t="${t}">${svg(FACE_TOOLS[t].icon)}<span>${FACE_TOOLS[t].name}</span></button>`).join('');
+    tools.map(t => `<button data-t="${t}">${svg(FACE_TOOLS[t].icon)}<span>${FACE_TOOLS[t].name}</span></button>`).join('') +
+    (only('face') && k.face === 1 && holeFaceInfo() ? `<button data-hole="1">${svg('<circle cx="12" cy="12" r="3"/><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>')}<span>Отверстия</span></button>` : '');
   ctxEl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => startFaceOp(b.dataset.t));
+  ctxEl.querySelectorAll('[data-hole]').forEach(b => b.onclick = () => startHoleOp());
   ctxEl.classList.add('show');
 }
 
@@ -6053,7 +6061,8 @@ const MECH_MENU = [
   { label:'Труба или муфта с резьбой…', action:() => mechTubeDialog() },
   { label:'Банка с крышкой…', action:() => mechJarDialog() },
   { label:'Заклёпка…', action:() => mechRivetDialog() },
-  { label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog() }];
+  { label:'Отверстие: магнит, гайка, винт…', action:() => mechHoleDialog() },
+  { label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog() }];
 
 /* ======================= Заготовки, подставка, штифты, разрез, опоры, полость ======================= */
 PRIM.frustum = { name:'Усечённый конус', params:[['r','Радиус низа',1],['r2','Радиус верха',0.3],['h','Высота',5]],
@@ -6685,7 +6694,343 @@ async function xrFixRun(){
   });
 }
 
+/* ======================= Тест-плита допусков и профиль принтера ======================= */
+const TOL = { gaps:[0.1, 0.15, 0.2, 0.3, 0.4, 0.5], size:'M6', saved:{} };
+try { TOL.saved = JSON.parse(localStorage.getItem('m3d.tol') || '{}') || {}; } catch (_) { TOL.saved = {}; }
+const TOL_DEF = { slide:0.2, press:0.1, thread:0.2 };
+const tolR = x => Math.round(x * 100) / 100;
+// что подставляется в приложение. Все зазоры — «на сторону» (радиус отверстия = радиус детали + зазор)
+function tolMap(p){
+  return { MECH:{ cl:tolR(p.thread), tCl:tolR(p.thread), jCl:tolR(p.thread), hFit:tolR(p.press), bl:tolR(Math.min(0.4, Math.max(0.05, p.slide * 0.75))) },
+           BRG:{ cl:tolR(p.slide), fit:tolR(p.press) } };
+}
+const TOL_BASE = { MECH:{ cl:0.2, tCl:0.3, jCl:0.35, hFit:0.1, bl:0.15 }, BRG:{ cl:0.3, fit:0.1 } };
+function tolApply(m){ Object.assign(MECH, m.MECH); Object.assign(BRG, m.BRG); }
+function tolApplyStored(){ const p = TOL.saved[P3D.printer]; if (!p) return false; tolApply(tolMap(p)); return true; }
+function tolSave(){ try { localStorage.setItem('m3d.tol', JSON.stringify(TOL.saved)); } catch (_) {} }
+function tolLines(p){
+  const m = tolMap(p);
+  return `Болт и гайка: зазор резьбы ${m.MECH.cl} · труба и муфта ${m.MECH.tCl} · банка с крышкой ${m.MECH.jCl} мм\nОтверстия под магниты, гайки, винты: +${m.MECH.hFit} мм · гнездо подшипника +${m.BRG.fit} мм\nШарики подшипника: зазор ${m.BRG.cl} мм · люфт зубьев ${m.MECH.bl} мм`;
+}
+async function tolBuild(size){
+  const T = MECH_M[size]; if (!T) return 'Неизвестный размер резьбы';
+  return bldBusy(async () => {
+    const G = TOL.gaps, n = G.length, PEG = 8, pitch = 13, col = 0xc9d1dc, H = 3, L = n * pitch + 4, W = 21;
+    // куда ставить: справа от всего, что уже есть на столе
+    let ox = 0; const vis = visibleItems(); if (vis.length) { const bx = selBox(vis); ox = bx.max.x + 10 + L / 2; }
+    const NP = T[1] + 4, L2 = n * NP, W2 = 6, oy = 0;
+    const g = new THREE.Group(); g.name = 'Тест допусков'; g.userData = { type:'group', id:uidSeq++ };
+    const xs = i => ox - L / 2 + 2 + pitch * (i + 0.5), txt = (t, size) => buildMesh('text', { text:t, font:'Arial', bold:true, italic:false, size, d:1.1, up:false }, 0x222222);
+    // 1) плита с отверстиями разного зазора + подписи
+    const plate = buildMesh('box', { l:L, w:W, h:H }, col); plate.position.set(ox, oy, 0); plate.updateMatrixWorld(true);
+    const cut = [];
+    G.forEach((gp, i) => {
+      const c = buildMesh('cylinder', { r:PEG / 2 + gp, h:H + 2 }, 0x222222); c.position.set(xs(i), oy - 3, -1); c.updateMatrixWorld(true); cut.push(c);
+      const t = txt(gp.toFixed(2), 2.6); t.position.set(xs(i), oy + 6.5, H - 0.6); t.updateMatrixWorld(true); cut.push(t);
+    });
+    let pl = await boolOp('sub', plate, cut); if (!pl) return 'Не удалось вырезать отверстия (ядро булевых операций не справилось)';
+    pl.name = 'Плита: отверстия ' + G[0] + '–' + G[n - 1]; g.add(pl);
+    // 2) штифты ⌀8 — отдельные детали
+    G.forEach((gp, i) => { const p = buildMesh('cylinder', { r:PEG / 2, h:8 }, col); p.position.set(xs(i), oy - W / 2 - 8, 0); p.name = 'Штифт ⌀8 (для проверки)'; g.add(p); });
+    // 3) полоска-подпись + гайки с разным зазором резьбы + болт
+    const yS = oy - W / 2 - 8 - 4 - 10, strip = buildMesh('box', { l:L2, w:W2, h:2.4 }, col); strip.position.set(ox, yS, 0); strip.updateMatrixWorld(true);
+    const st = G.map((gp, i) => { const t = txt(gp.toFixed(2), 2.8); t.position.set(ox - L2 / 2 + NP * (i + 0.5), yS, 2.4 - 0.6); t.updateMatrixWorld(true); return t; });
+    let sp = await boolOp('sub', strip, st); if (!sp) { sp = strip; } sp.name = 'Подписи гаек'; g.add(sp);
+    let tris = 0;
+    G.forEach((gp, i) => {
+      const nt = mechNut({ d:size, P:0, cl:gp, t:0 }); tris += nt.pos.length / 9;
+      const m = mechSolid(nt.pos, MECH_COL, `Гайка ${size}, зазор ${gp}`); m.position.set(ox - L2 / 2 + NP * (i + 0.5), yS - W2 / 2 - T[1] / 2 - 3, 0); g.add(m);
+    });
+    const bo = mechBolt({ d:size, L:14, head:'hex', headDown:true, P:0, simple:false }); tris += bo.pos.length / 9;
+    const bm = mechSolid(bo.pos, MECH_COL, `Болт ${size}×14 (для проверки)`); bm.position.set(ox + L2 / 2 + T[1] + 6, yS - W2 / 2 - T[1] / 2 - 3, 0); g.add(bm);
+    objects.add(g); setSelection([g]); syncSel(); commit(); fitAll();
+    return `Тест-плита готова: отверстия ${G[0]}–${G[n - 1]} мм на сторону + штифты ⌀8, шесть гаек ${size} и болт. Напечатайте как есть (слой 0,2 мм, обычные настройки), потом откройте «Профиль принтера» и введите результат.`;
+  });
+}
+function tolPlateDialog(){
+  bldDlg('Тест-плита допусков', [{ k:'sel', id:'s', l:'Размер резьбы для теста', v:TOL.size, o:['M4', 'M5', 'M6', 'M8', 'M10'].filter(k => MECH_M[k]).map(k => [k, k]) }],
+    'Создать плиту', v => { TOL.size = v.s; return tolBuild(v.s); },
+    'Печатается за один раз: плита с шестью отверстиями (зазор 0,10–0,50 мм на сторону), шесть штифтов ⌀8, шесть гаек и болт. Вставляйте штифты в отверстия, накручивайте гайки на болт, а потом внесите результат в «Профиль принтера».');
+}
+function tolProfileDialog(){
+  const cur = TOL.saved[P3D.printer] || { ...TOL_DEF }, gl = TOL.gaps, name = (PRINTERS.find(p => p[0] === P3D.printer) || [0, P3D.printer])[1];
+  const opt = (v) => [...gl.map(g => [g, g.toFixed(2) + ' мм']), [0.6, 'ни одно не подошло (больше 0,50)']];
+  const near = x => gl.reduce((b, g) => Math.abs(g - x) < Math.abs(b - x) ? g : b, gl[0]);
+  bldDlg('Профиль принтера: ' + name, [
+      { k:'sel', id:'slide', l:'Штифт свободно ходит в отверстии с зазором', v:near(cur.slide), o:opt() },
+      { k:'sel', id:'press', l:'Штифт держится туго (с усилием) при зазоре', v:near(cur.press), o:opt() },
+      { k:'sel', id:'thread', l:'Гайка свободно крутится на болте при зазоре', v:near(cur.thread), o:opt() }],
+    'Применить и запомнить', v => {
+      const p = { slide:+v.slide, press:+v.press, thread:+v.thread };
+      if (p.press > p.slide) return 'Так не бывает: «туго» не может быть с зазором больше, чем «свободно». Проверьте ответы';
+      TOL.saved[P3D.printer] = p; tolSave(); tolApply(tolMap(p));
+      return 'Профиль сохранён для «' + name + '» и подставлен: ' + tolLines(p).split('\n').join(' · ');
+    },
+    'Зазоры — на сторону. Для каждого принтера запоминается свой профиль и подставляется при смене принтера в окне «Печать». Если нужный зазор между строчками (например, 0,25) — берите ближайший больший.',
+    v => tolLines({ slide:+v.slide, press:+v.press, thread:+v.thread }));
+}
+function tolReset(){ delete TOL.saved[P3D.printer]; tolSave(); tolApply(TOL_BASE); toast('Допуски возвращены к стандартным'); }
+try { tolApplyStored(); } catch (_) {}
+
+/* ======================= Отверстия узором: по кругу, в ряд, сеткой ======================= */
+const HOLES = { pat:'circle', d:5, n:6, dist:20, n2:1, dist2:20, ang:0, center:false, depth:0, dir:'top', du:0, dv:0, fit:true, cut:true };
+// центры отверстий в плоскости (u, v) относительно центра фигуры
+function holesPts(v){
+  const P = [], n = Math.max(1, Math.round(v.n) || 1), rad = (v.ang || 0) * Math.PI / 180;
+  if (v.pat === 'circle') { for (let i = 0; i < n; i++) { const a = rad + 2 * Math.PI * i / n; P.push([v.dist * Math.cos(a), v.dist * Math.sin(a)]); } if (v.center) P.push([0, 0]); }
+  else if (v.pat === 'row') { for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * v.dist; P.push([t * Math.cos(rad), t * Math.sin(rad)]); } }
+  else { const rows = Math.max(1, Math.round(v.n2) || 1); for (let r = 0; r < rows; r++) for (let c = 0; c < n; c++) P.push([(c - (n - 1) / 2) * v.dist, (r - (rows - 1) / 2) * v.dist2]); }
+  return P.map(([u, w]) => [u + (v.du || 0), w + (v.dv || 0)]);
+}
+const HOLE_DIRS = { top:'Сверху вниз', bottom:'Снизу вверх', left:'Со стороны −X (слева)', right:'Со стороны +X (справа)', front:'Со стороны −Y (спереди)', back:'Со стороны +Y (сзади)' };
+// плоскость узора: оси u, v, ось отверстия; границы по плоскости и длина по оси
+function holesPlane(dir, b){
+  const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+  if (dir === 'top' || dir === 'bottom') return { cu:c.x, cv:c.y, hu:sz.x / 2, hv:sz.y / 2, len:sz.z };
+  if (dir === 'left' || dir === 'right') return { cu:c.y, cv:c.z, hu:sz.y / 2, hv:sz.z / 2, len:sz.x };
+  return { cu:c.x, cv:c.z, hu:sz.x / 2, hv:sz.z / 2, len:sz.y };
+}
+function holesCheck(v, b){
+  const P = holesPts(v), r = v.d / 2 + (v.fit ? MECH.hFit : 0), out = [`Отверстий: ${P.length}, ⌀${r2(v.d)} мм` + (v.fit && MECH.hFit ? ` (в модели ⌀${r2(r * 2)} с запасом профиля)` : '')];
+  let gap = Infinity; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) gap = Math.min(gap, Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]) - 2 * r);
+  if (isFinite(gap)) out.push(`перемычка между отверстиями ${r2(gap)} мм` + (gap < 0.8 ? ' ⚠ отверстия сливаются или стенка тоньше 0,8 мм' : ''));
+  if (b) {
+    const pl = holesPlane(v.dir, b); let edge = Infinity; for (const [u, w] of P) edge = Math.min(edge, pl.hu - Math.abs(u) - r, pl.hv - Math.abs(w) - r);
+    out.push(`от края фигуры ${r2(edge)} мм` + (edge < 0.8 ? ' ⚠ выходит за край или стенка тоньше 0,8 мм' : '') + (v.depth > pl.len ? ' ⚠ глубина больше толщины фигуры' : ''));
+  } else out.push('Выберите фигуру, в которой делать отверстия');
+  return out.join(' · ');
+}
+async function holesDo(v){
+  Object.assign(HOLES, v);
+  if (!(v.d > 0.2)) return 'Диаметр отверстия — от 0,2 мм';
+  if (v.pat === 'circle' && v.dist < 0 ) return 'Расстояние от центра не может быть отрицательным';
+  const P = holesPts(v); if (!P.length) return 'Нет отверстий';
+  if (P.length > 200) return 'Слишком много отверстий (больше 200)';
+  const sel = selection.length ? [...selection] : []; if (!sel.length) return 'Сначала выберите фигуру, в которой делать отверстия';
+  const r = v.d / 2 + (v.fit ? MECH.hFit : 0);
+  return bldBusy(async () => {
+    const done = [], olds = [], notes = []; let nOk = 0;
+    for (const it of sel) {
+      const b = selBox([it]), pl = holesPlane(v.dir, b), through = !(v.depth > 0), dp = through ? pl.len : Math.min(v.depth, pl.len), h = dp + (through ? 2 : 1);
+      const tools = P.map(([u, w]) => {
+        const m = buildMesh('cylinder', { r, h }, 0xff6b6b), U = pl.cu + u, V = pl.cv + w;
+        if (v.dir === 'top') m.position.set(U, V, through ? b.min.z - 1 : b.max.z - dp);
+        else if (v.dir === 'bottom') m.position.set(U, V, b.min.z - 1);
+        else if (v.dir === 'left') { m.rotation.y = Math.PI / 2; m.position.set(b.min.x - 1, U, V); }
+        else if (v.dir === 'right') { m.rotation.y = -Math.PI / 2; m.position.set(b.max.x + 1, U, V); }
+        else if (v.dir === 'front') { m.rotation.x = -Math.PI / 2; m.position.set(U, b.min.y - 1, V); }
+        else { m.rotation.x = Math.PI / 2; m.position.set(U, b.max.y + 1, V); }
+        m.updateMatrixWorld(true); return m;
+      });
+      if (!v.cut) { const g = new THREE.Group(); g.name = 'Отверстия ⌀' + v.d; g.userData = { type:'group', id:uidSeq++ }; tools.forEach(t => g.add(t)); objects.add(g); done.push(g); continue; }
+      const res = await boolOp('sub', it, tools); if (!res) { notes.push(`«${it.name}»: вычитание не удалось`); continue; }
+      res.name = it.name; olds.push(it); done.push(res); nOk++;
+    }
+    if (!done.length) return notes.join('; ') || 'Не получилось';
+    if (olds.length) bldReplace(olds, done); else { setSelection(done); commit(); }
+    const how = v.cut ? `Вырезано ${P.length} отверстий ⌀${v.d} мм в ${nOk} фигуре(ах)` : `Поставлены заготовки: ${P.length} отверстий (выберите фигуру и «Вычитание»)`;
+    return how + (v.depth > 0 ? `, глубина ${v.depth} мм` : ', насквозь') + (notes.length ? '. ' + notes.join('; ') : '');
+  });
+}
+function holesDialog(){
+  const sel = selection.length ? selBox([selection[0]]) : null;
+  bldDlg('Отверстия: по кругу, в ряд, сеткой', [
+    { k:'sel', id:'pat', l:'Узор', v:HOLES.pat, o:[['circle', 'По кругу (болтовая окружность)'], ['row', 'В ряд'], ['grid', 'Сеткой']] },
+    { k:'num', id:'d', l:'Диаметр отверстия', v:HOLES.d, s:0.1, u:'мм' },
+    { k:'num', id:'n', l:'Сколько (по кругу / в ряду / столбцов)', v:HOLES.n, s:1, u:'шт' },
+    { k:'num', id:'dist', l:'От центра (по кругу) / шаг (ряд, сетка)', v:HOLES.dist, s:0.5, u:'мм' },
+    { k:'num', id:'n2', l:'Рядов (только сетка)', v:HOLES.n2, s:1, u:'шт' },
+    { k:'num', id:'dist2', l:'Шаг по второй оси (только сетка)', v:HOLES.dist2, s:0.5, u:'мм' },
+    { k:'num', id:'ang', l:'Угол первого отверстия / направления ряда', v:HOLES.ang, s:5, u:'°', min:-360 },
+    { k:'chk', id:'center', l:'Ещё одно отверстие в центре (по кругу)', v:HOLES.center },
+    { k:'sel', id:'dir', l:'С какой стороны сверлить', v:HOLES.dir, o:Object.entries(HOLE_DIRS) },
+    { k:'num', id:'depth', l:'Глубина (0 — насквозь)', v:HOLES.depth, s:0.5, u:'мм' },
+    { k:'num', id:'du', l:'Сдвиг узора по первой оси от центра', v:HOLES.du, s:0.5, u:'мм', min:-1000 }, { k:'num', id:'dv', l:'Сдвиг по второй оси от центра', v:HOLES.dv, s:0.5, u:'мм', min:-1000 },
+    { k:'chk', id:'fit', l:'Добавить запас профиля принтера (на сторону)', v:HOLES.fit },
+    { k:'chk', id:'cut', l:'Сразу вырезать (иначе поставить заготовки)', v:HOLES.cut }],
+    'Сделать', v => { for (const k of ['n', 'n2']) v[k] = Number.isFinite(v[k]) ? v[k] : 1; for (const k of ['dist', 'dist2', 'ang', 'depth', 'du', 'dv']) v[k] = Number.isFinite(v[k]) ? v[k] : 0; return holesDo(v); },
+    'Центр узора — центр выбранной фигуры. Для сверления сверху оси: первая — X, вторая — Y; сбоку — Y и Z; спереди — X и Z. «По кругу» — расстояние от центра до центров отверстий (радиус болтовой окружности).',
+    v => { const b = selection.length ? selBox([selection[0]]) : null; for (const k of ['n', 'n2']) v[k] = Number.isFinite(v[k]) ? v[k] : 1; for (const k of ['dist', 'dist2', 'ang', 'depth', 'du', 'dv']) v[k] = Number.isFinite(v[k]) ? v[k] : 0; return holesCheck(v, b); });
+}
+
+/* ======================= Отверстия в выбранной грани: мышкой, с просмотром ======================= */
+const HOP_DEF = { pat:'circle', d:5, n:6, depth:0, fit:true, center:false };
+function holeFaceInfo(){
+  const p = FX.picks.length === 1 && FX.picks[0].kind === 'face' ? FX.picks[0] : null;
+  if (!p || !FX.T || sel1() !== FX.item) return null;
+  const F = FX.T.faces[p.f]; return F && F.planar ? { p, F } : null;
+}
+function startHoleOp(){
+  if (busy) return;
+  const info = holeFaceInfo(); if (!info) return toast('Выделите одну плоскую грань: щёлкните по фигуре, потом по грани');
+  const item = FX.item, T = FX.T, F = info.F, n = new THREE.Vector3(...F.n).normalize();
+  let A = 0; const O = new THREE.Vector3(), P = [];
+  for (const t of F.tris) {
+    const a = tv(T, T.vid[t * 3]), b = tv(T, T.vid[t * 3 + 1]), c = tv(T, T.vid[t * 3 + 2]), ar = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).length() / 2;
+    A += ar; O.addScaledVector(a.clone().add(b).add(c), ar / 3); P.push([a, b, c]);
+  }
+  if (!(A > 1e-6)) return toast('Грань слишком маленькая');
+  O.multiplyScalar(1 / A);
+  const u = Math.abs(n.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(n).normalize(), v = n.clone().cross(u).normalize();
+  const tris2 = P.map(tr => tr.flatMap(p => { const d = p.clone().sub(O); return [d.dot(u), d.dot(v)]; }));
+  let hu = 0, hv = 0; for (const t of tris2) for (let i = 0; i < 6; i += 2) { hu = Math.max(hu, Math.abs(t[i])); hv = Math.max(hv, Math.abs(t[i + 1])); }
+  // как далеко фигура уходит «за» грань (для сквозных отверстий)
+  let back = 0; for (const p of T.V) back = Math.max(back, (O.x - p[0]) * n.x + (O.y - p[1]) * n.y + (O.z - p[2]) * n.z);
+  cancelModes(); setSelection([]);
+  const m = Math.min(hu, hv), dd = Math.min(HOP_DEF.d, Math.max(1, m / 3));
+  holeOp = { item, T, F, n, u, v, O, tris2, hu, hv, back, pat:HOP_DEF.pat, d:+dd.toFixed(1), cnt:HOP_DEF.n, dist:+(m * 0.55).toFixed(1), ang:0, n2:2, dist2:+(m * 0.4).toFixed(1), cx:0, cy:0, depth:HOP_DEF.depth, fit:HOP_DEF.fit, center:HOP_DEF.center,
+             drag:null, hover:null, grp:new THREE.Group(), hnd:[], q:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n) };
+  scene.add(holeOp.grp); vp.classList.add('placing'); ctxEl.classList.remove('show'); vp.classList.remove('ctx');
+  holePanel(); holeDraw();
+  toast('Тяните точки: центр узора, отверстие, край круга. Колесо мыши — количество. Enter — сделать, Esc — отмена');
+}
+const holeVals = o => ({ pat:o.pat, n:o.cnt, dist:o.dist, n2:o.n2, dist2:o.dist2, ang:o.ang, center:o.center, du:o.cx, dv:o.cy });
+const holeR = o => o.d / 2 + (o.fit ? MECH.hFit : 0);
+function holeInside(o, pu, pv, r){
+  const pts = [[pu, pv]]; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; pts.push([pu + r * 0.98 * Math.cos(a), pv + r * 0.98 * Math.sin(a)]); }
+  return pts.every(([x, y]) => o.tris2.some(t => {
+    const d = (t[2] - t[0]) * (t[5] - t[1]) - (t[3] - t[1]) * (t[4] - t[0]); if (Math.abs(d) < 1e-12) return false;
+    const w1 = ((x - t[0]) * (t[5] - t[1]) - (y - t[1]) * (t[4] - t[0])) / d, w2 = ((t[2] - t[0]) * (y - t[1]) - (t[3] - t[1]) * (x - t[0])) / d;
+    return w1 >= -1e-6 && w2 >= -1e-6 && w1 + w2 <= 1 + 1e-6;
+  }));
+}
+const holeHS = o => camera.isOrthographicCamera ? (camera.top - camera.bottom) / (camera.zoom || 1) * 0.008 : camera.position.distanceTo(o.O) * 0.006;   // размер шарика на экране
+const holeRimPos = o => holeAt(o, o.hp[0] + (o.hr + 2.8 * holeHS(o)) * Math.SQRT1_2, o.hp[1] + (o.hr + 2.8 * holeHS(o)) * Math.SQRT1_2, 0.12);
+const holeAt = (o, pu, pv, lift = 0.06) => o.O.clone().addScaledVector(o.u, pu).addScaledVector(o.v, pv).addScaledVector(o.n, lift);
+const _hCir = new THREE.CircleGeometry(1, 40), _hRim = new THREE.RingGeometry(0.88, 1, 40), _hSph = new THREE.SphereGeometry(1, 16, 12);
+function holeDraw(){
+  const o = holeOp; if (!o) return;
+  for (const c of [...o.grp.children]) { o.grp.remove(c); if (c.userData.own) c.geometry.dispose(); c.material.dispose(); }
+  const pos = []; for (const t of o.F.tris) for (let k = 0; k < 3; k++) { const p = tv(o.T, o.T.vid[t * 3 + k]).addScaledVector(o.n, 0.03); pos.push(p.x, p.y, p.z); }
+  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const fm = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color:0x4f9dff, transparent:true, opacity:0.22, side:THREE.DoubleSide, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 })); fm.userData.own = true; fm.raycast = () => {}; o.grp.add(fm);
+  const pts = holesPts(holeVals(o)), r = holeR(o); o.bad = 0;
+  for (const [pu, pv] of pts) {
+    const ok = holeInside(o, pu, pv, r); if (!ok) o.bad++;
+    const col = ok ? 0x2ee6a6 : 0xff4d4d;
+    for (const [g, op] of [[_hCir, 0.45], [_hRim, 1]]) {
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:op, side:THREE.DoubleSide, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4 }));
+      m.position.copy(holeAt(o, pu, pv)); m.quaternion.copy(o.q); m.scale.set(r, r, 1); m.raycast = () => {}; o.grp.add(m);
+    }
+  }
+  // ручки: центр узора, одно отверстие (положение), край отверстия (размер)
+  const hi = o.pat === 'circle' ? 0 : o.pat === 'row' ? pts.length - 1 : pts.length - 1, hp = pts[Math.min(hi, pts.length - 1)] || [0, 0], c45 = Math.SQRT1_2;
+  o.hnd = [{ id:'ctr', p:holeAt(o, o.cx, o.cy, 0.12), col:0xffa53a }, { id:'pos', p:holeAt(o, hp[0], hp[1], 0.12), col:0xffffff }, { id:'rim', p:null, col:0xffe14a }];
+  o.hp = hp; o.hr = r; o.hnd[2].p = holeRimPos(o);
+  for (const h of o.hnd) { const m = new THREE.Mesh(_hSph, new THREE.MeshBasicMaterial({ color:h.col, depthTest:false, transparent:true })); m.renderOrder = 300; m.raycast = () => {}; m.position.copy(h.p); h.mesh = m; o.grp.add(m); }
+  holeTick(); holeSync();
+}
+function holeTick(){
+  const o = holeOp; if (!o) return;
+  if (o.hp) { const rp = o.hnd.find(h => h.id === 'rim'); if (rp) { rp.p = holeRimPos(o); rp.mesh.position.copy(rp.p); } }   // шарик размера держится на фиксированном отступе от края круга
+  for (const h of o.hnd) if (h.mesh) { const s = camera.isOrthographicCamera ? (camera.top - camera.bottom) / (camera.zoom || 1) * 0.008 : camera.position.distanceTo(h.p) * 0.006; h.mesh.scale.setScalar(s * (o.hover === h.id || o.drag === h.id ? 1.5 : 1)); }
+}
+function holeInfoText(o){
+  const pts = holesPts(holeVals(o)), r = holeR(o); let gap = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) gap = Math.min(gap, Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) - 2 * r);
+  return `Отверстий: ${pts.length}, ⌀${r2(o.d)}${o.fit && MECH.hFit ? ` (с запасом ⌀${r2(r * 2)})` : ''}` + (isFinite(gap) ? ` · перемычка ${r2(gap)} мм${gap < 0.8 ? ' ⚠' : ''}` : '') + (o.bad ? ` · ⚠ вне грани: ${o.bad}` : ' · все на грани ✓');
+}
+function holePanel(){
+  const o = holeOp, row = (id, l, v, s, extra = '') => `<div class="prow"><label>${l}</label><input type="number" id="hp_${id}" value="${v}" step="${s}" ${extra}></div>`;
+  paramsEl.innerHTML = `<h4>${svg('<circle cx="12" cy="12" r="3"/><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>')}Отверстия в грани</h4>
+    <div class="prow"><label>Узор</label><select id="hp_pat"><option value="circle">По кругу</option><option value="row">В ряд</option><option value="grid">Сеткой</option></select></div>
+    ${row('d', 'Диаметр, мм', o.d, 0.1, 'min="0.3"')}
+    <div class="prow"><label>Количество</label><span><button data-hc="-1">−</button> <input type="number" id="hp_n" value="${o.cnt}" step="1" min="1" max="200" style="width:56px"> <button data-hc="1">+</button></span></div>
+    ${row('dist', '', o.dist, 0.5)}${row('n2', 'Рядов', o.n2, 1, 'min="1" max="50"')}${row('dist2', 'Шаг по второй оси, мм', o.dist2, 0.5)}${row('ang', 'Угол, °', o.ang, 5)}${row('depth', 'Глубина (0 — насквозь)', o.depth, 0.5, 'min="0"')}
+    <div class="prow"><label>Ещё одно в центре</label><input type="checkbox" id="hp_center"></div>
+    <div class="prow"><label>Запас профиля принтера</label><input type="checkbox" id="hp_fit"></div>
+    <div id="hp_info" style="font-size:12px;margin:6px 0;color:#9fd">—</div>
+    <div style="font-size:11px;opacity:.75;margin-bottom:8px">Тяните точки на грани. Колесо — количество (Ctrl+колесо — масштаб вида).</div>
+    <div style="display:flex;gap:8px"><button class="primary" data-ha="ok">Сделать</button><button data-ha="no">Отмена</button></div>`;
+  paramsEl.classList.add('show');
+  const q = id => paramsEl.querySelector('#hp_' + id);
+  q('pat').value = o.pat; q('center').checked = o.center; q('fit').checked = o.fit;
+  const read = () => {
+    const num = (id, d) => { const x = parseFloat(q(id).value); return Number.isFinite(x) ? x : d; };
+    o.pat = q('pat').value; o.d = Math.max(0.3, num('d', o.d)); o.cnt = Math.min(200, Math.max(1, Math.round(num('n', o.cnt)))); o.dist = Math.max(0, num('dist', o.dist)); o.n2 = Math.min(50, Math.max(1, Math.round(num('n2', o.n2))));
+    o.dist2 = Math.max(0, num('dist2', o.dist2)); o.ang = num('ang', o.ang); o.depth = Math.max(0, num('depth', o.depth)); o.center = q('center').checked; o.fit = q('fit').checked; holeDraw();
+  };
+  paramsEl.querySelectorAll('input,select').forEach(e => { e.oninput = e.onchange = read; });
+  paramsEl.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => { o.cnt = Math.min(200, Math.max(1, o.cnt + +b.dataset.hc)); holeDraw(); });
+  paramsEl.querySelector('[data-ha=ok]').onclick = () => holeApply();
+  paramsEl.querySelector('[data-ha=no]').onclick = () => cancelModes();
+}
+function holeSync(){
+  const o = holeOp; if (!o) return; const q = id => paramsEl.querySelector('#hp_' + id); if (!q('d')) return;
+  const set = (id, v) => { const e = q(id); if (e && document.activeElement !== e) e.value = v; };
+  set('d', r2(o.d)); set('n', o.cnt); set('dist', r2(o.dist)); set('n2', o.n2); set('dist2', r2(o.dist2)); set('ang', Math.round(o.ang * 10) / 10); set('depth', r2(o.depth));
+  const lab = o.pat === 'circle' ? 'От центра до отверстий, мм' : 'Шаг между отверстиями, мм'; q('dist').previousElementSibling.textContent = lab;
+  const grid = o.pat === 'grid'; q('n2').parentElement.style.display = q('dist2').parentElement.style.display = grid ? '' : 'none'; q('ang').parentElement.style.display = grid ? 'none' : '';
+  q('center').parentElement.style.display = o.pat === 'circle' ? '' : 'none';
+  paramsEl.querySelector('#hp_info').textContent = holeInfoText(o);
+}
+function holeScreen(p){ const v = p.clone().project(camera), r = cv.getBoundingClientRect(); return [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top]; }
+function holeHandleAt(e){
+  const o = holeOp; let best = null, bd = 11;
+  for (const h of o.hnd) { const [x, y] = holeScreen(h.p), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < bd) { bd = d; best = h; } }
+  return best;
+}
+function holePlanePt(e){
+  const o = holeOp; ray.setFromCamera(pointerNDC(e), camera);
+  const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(o.n, o.O), p = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(pl, p)) return null; const d = p.sub(o.O); return [d.dot(o.u), d.dot(o.v)];
+}
+function holeDragTo(e){
+  const o = holeOp, q = holePlanePt(e); if (!q) return;
+  const free = e.altKey, snap = (x, st) => free ? x : Math.round(x / st) * st, pts = holesPts(holeVals(o)), hi = o.pat === 'circle' ? 0 : pts.length - 1, hp = pts[Math.min(hi, pts.length - 1)] || [0, 0];
+  if (o.drag === 'ctr') { o.cx = snap(q[0], 0.5); o.cy = snap(q[1], 0.5); }
+  else if (o.drag === 'rim') { const add = o.fit ? MECH.hFit : 0, rr = Math.hypot(q[0] - hp[0], q[1] - hp[1]) - 2.8 * holeHS(o); o.d = Math.max(0.3, snap(2 * (rr - add), 0.1)); }
+  else if (o.drag === 'pos') {
+    const rx = q[0] - o.cx, ry = q[1] - o.cy, rr = Math.hypot(rx, ry), a = Math.atan2(ry, rx) * 180 / Math.PI;
+    if (o.pat === 'circle') { o.dist = Math.max(0, snap(rr, 0.5)); o.ang = snap(a, 5); }
+    else if (o.pat === 'row') { if (o.cnt > 1) o.dist = Math.max(0.5, snap(2 * rr / (o.cnt - 1), 0.5)); o.ang = snap(a, 5); }
+    else { if (o.cnt > 1) o.dist = Math.max(0.5, snap(2 * Math.abs(rx) / (o.cnt - 1), 0.5)); if (o.n2 > 1) o.dist2 = Math.max(0.5, snap(2 * Math.abs(ry) / (o.n2 - 1), 0.5)); }
+  }
+  holeDraw();
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!holeOp || e.button !== 0) return; const h = holeHandleAt(e); if (!h) return;
+  e.stopImmediatePropagation(); e.preventDefault(); holeOp.drag = h.id; try { cv.setPointerCapture(e.pointerId); } catch (_) {} cv.style.cursor = 'grabbing'; holeTick();
+}, true);
+renderer.domElement.addEventListener('pointermove', e => {
+  const o = holeOp; if (!o) return;
+  if (o.drag) { e.stopImmediatePropagation(); holeDragTo(e); return; }
+  const h = holeHandleAt(e), id = h ? h.id : null; if (id !== o.hover) { o.hover = id; cv.style.cursor = id ? 'grab' : ''; holeTick(); }
+}, true);
+renderer.domElement.addEventListener('pointerup', e => {
+  const o = holeOp; if (!o || !o.drag) return; e.stopImmediatePropagation(); o.drag = null; cv.style.cursor = ''; try { cv.releasePointerCapture(e.pointerId); } catch (_) {} holeTick();
+}, true);
+renderer.domElement.addEventListener('wheel', e => {
+  const o = holeOp; if (!o || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault(); e.stopImmediatePropagation(); o.cnt = Math.min(200, Math.max(1, o.cnt + (e.deltaY < 0 ? 1 : -1))); holeDraw();
+}, { capture:true, passive:false });
+function cancelHoleOp(){
+  const o = holeOp; if (!o) return; holeOp = null;
+  for (const c of [...o.grp.children]) { if (c.userData.own) c.geometry.dispose(); c.material.dispose(); } scene.remove(o.grp);
+  paramsEl.classList.remove('show'); vp.classList.remove('placing'); cv.style.cursor = '';
+  Object.assign(HOP_DEF, { pat:o.pat, d:o.d, n:o.cnt, depth:o.depth, fit:o.fit, center:o.center });
+  if (o.item && o.item.parent) select(o.item);
+}
+async function holeApply(){
+  const o = holeOp; if (!o || busy) return;
+  if (o.bad) return toast('Часть отверстий выходит за грань (красные). Уменьшите диаметр или расстояние');
+  const pts = holesPts(holeVals(o)), r = holeR(o), h = (o.depth > 0 ? o.depth : o.back) + (o.depth > 0 ? 1 : 2);
+  const tools = pts.map(([pu, pv]) => { const m = buildMesh('cylinder', { r, h }, 0xff6b6b); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), o.n.clone().negate()); m.position.copy(holeAt(o, pu, pv, 1)); m.updateMatrixWorld(true); return m; });
+  const msg = await bldBusy(async () => {
+    const res = await boolOp('sub', o.item, tools); if (!res) return 'Вырезать не удалось. Попробуйте другие размеры';
+    res.name = o.item.name; const item = o.item;
+    holeOp = null; for (const c of [...o.grp.children]) { if (c.userData.own) c.geometry.dispose(); c.material.dispose(); } scene.remove(o.grp); paramsEl.classList.remove('show'); vp.classList.remove('placing'); cv.style.cursor = '';
+    Object.assign(HOP_DEF, { pat:o.pat, d:o.d, n:o.cnt, depth:o.depth, fit:o.fit, center:o.center });
+    bldReplace([item], [res]);
+    return `Вырезано отверстий: ${pts.length}, ⌀${r2(o.d)} мм` + (o.depth > 0 ? `, глубина ${r2(o.depth)} мм` : ', насквозь');
+  });
+  toast(msg);
+}
+
 const BLD_MENU = [
+  { label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog() },
+  { label:'Тест-плита допусков…', action:() => tolPlateDialog() },
+  { label:'Профиль принтера (допуски)…', action:() => tolProfileDialog() },
   { label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog() },
   { label:'Подшипник…', action:() => bldBearingDialog() },
   { label:'Готовая деталь…', action:() => bldPartsDialog() },
@@ -6789,7 +7134,7 @@ function print3dDialog(){
       body.querySelectorAll('[data-k]').forEach(el => el.onchange = el.oninput = () => {
         const k = el.dataset.k;
         P3D[k] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : (parseFloat(el.value) || 0);
-        saveP3D(); refresh(k === 'printer' || k === 'cw' || k === 'cd' || k === 'ch' || k === 'support');
+        saveP3D(); if (k === 'printer') { if (tolApplyStored()) toast('Подставлен профиль допусков этого принтера'); } refresh(k === 'printer' || k === 'cw' || k === 'cd' || k === 'ch' || k === 'support');
       });
       body.querySelectorAll('[name=p3what]').forEach(r => r.onchange = () => { useSel = r.value === 'sel'; refresh(true); });
       refresh(true);
@@ -6891,7 +7236,7 @@ function faceTools(){
 function ctxItems(e){
   // идёт операция — только «применить» и «отмена»
   if (anyMode()) {
-    const apply = faceOp ? applyFaceOp : combine ? execCombine : buildOp ? execBuild : arrayOp ? execArray : null;
+    const apply = holeOp ? holeApply : faceOp ? applyFaceOp : combine ? execCombine : buildOp ? execBuild : arrayOp ? execArray : null;
     return [{ head:'Операция' },
       apply && { label:'Применить', icon:'<path d="M5 12l5 5 9-10"/>', key:'Enter', action:apply },
       { label:'Отмена', icon:'<path d="M6 6l12 12M18 6L6 18"/>', key:'Esc', action:() => cancelModes() }];
@@ -6907,6 +7252,7 @@ function ctxItems(e){
       const n = FX.picks.length, kind = { face:'Грань', edge:'Ребро', vertex:'Вершина' }[p.kind];
       return [{ head: n > 1 ? `Выбрано элементов: ${n}` : kind },
         ...faceTools().map(t => ({ label:FACE_TOOLS[t].name, icon:FACE_TOOLS[t].icon, action:() => startFaceOp(t) })),
+        ...(holeFaceInfo() ? [{ label:'Отверстия в грани…', icon:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>', action:() => startHoleOp() }] : []),
         'sep',
         { label:'Выбрать всю фигуру', icon:ICON.group, key:'Esc', action:() => clearSub() }];
     }
@@ -9591,6 +9937,7 @@ cv.addEventListener('pointermove', e => {
   if (tc.dragging) return;
   if (sketching) { sketchMove(e); return; }
   if (measuring) { measureMove(e); return; }
+  if (holeOp) return;
   if (faceOp) { faceMove(e); return; }
   if (downPos && !downHit && (e.buttons & 1)) {       // тянем рамку по пустому месту
     const r = vp.getBoundingClientRect();
@@ -9636,6 +9983,7 @@ cv.addEventListener('pointerup', e => {
   if (tubing) { tubeClick(e); return; }
   if (sketching) { sketchClick(e); return; }
   if (measuring) { measureClick(e); return; }
+  if (holeOp) return;
   if (faceOp) { faceClick(e); return; }
   if (arrayOp) { arrayClick(e); return; }
   if (combine) { combineClick(e); return; }
@@ -9664,7 +10012,7 @@ function loop(now){
   if (renderer.xr.isPresenting) return;              // в VR рисует xrLoop
   if (anim) stepAnim(now); else controls.update();
   if (stereoOn && camera === persp) renderStereo(); else renderer.render(scene, camera);
-  updateOverlays(); try { prtTick(); } catch (_) {}
+  updateOverlays(); try { prtTick(); } catch (_) {} if (holeOp) holeTick();
   vcCam.quaternion.copy(camera.quaternion);
   vcCam.position.set(0,0,3).applyQuaternion(camera.quaternion);
   vcR.render(vcScene, vcCam);
