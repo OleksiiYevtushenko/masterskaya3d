@@ -159,6 +159,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .mbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .mbtns button,#restore button{height:30px;padding:0 14px;border:1px solid #47505c;border-radius:4px;background:#323843;color:var(--txt);font:inherit;cursor:pointer}
 .mbtns button:hover,#restore button:hover{background:#3a414c}
+.mbtn{height:28px;min-width:28px;padding:0 10px;border:1px solid #47505c;border-radius:4px;background:#323841;color:inherit;cursor:pointer}.mbtn:hover{background:#3a414c}
 .mbtns button.primary,#restore button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .mbtns button.primary:hover,#restore button.primary:hover{background:#2580cf}
 #dropzone{position:absolute;inset:10px;display:none;align-items:center;justify-content:center;border:3px dashed #2f8fe0;border-radius:12px;background:#2f8fe022;z-index:45;pointer-events:none}
@@ -675,6 +676,9 @@ const TOOLS = [
     {label:'Проверить толщину стенок…', action:() => bldWallsDialog()},
     {label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog()},
     {label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog()},
+    {label:'Моя библиотека деталей…', action:() => libDialog()},
+    {label:'Сохранить выбранное в библиотеку…', action:() => libSave()},
+    {label:'Чертёж: виды и размеры…', action:() => drwDialog()},
     {label:'Тест-плита допусков…', action:() => tolPlateDialog()},
     {label:'Профиль принтера (допуски)…', action:() => tolProfileDialog()}]},
   {name:'Механика', icon:'modify', items:[
@@ -3166,7 +3170,7 @@ async function download(name, data, mime){
   if (window.showSaveFilePicker) {
     try {
       const h = await showSaveFilePicker({ suggestedName: name,
-        types: [{ description: ext === 'stl' ? 'STL для 3D-печати' : ext === 'm3d' ? 'Проект «Мастерской 3D»' : 'Видео', accept: { [mime]: ['.' + ext] } }] });
+        types: [{ description: ext === 'stl' ? 'STL для 3D-печати' : ext === 'm3d' ? 'Проект «Мастерской 3D»' : ext === 'svg' ? 'Чертёж (SVG)' : ext === 'png' ? 'Картинка PNG' : 'Видео', accept: { [mime]: ['.' + ext] } }] });
       const w = await h.createWritable(); await w.write(data); await w.close();
       return h.name;
     } catch (e) { if (e.name === 'AbortError') return null; console.warn('Сохранение через окно не удалось, скачиваю обычным способом', e); }
@@ -7027,7 +7031,492 @@ async function holeApply(){
   toast(msg);
 }
 
+/* ======================= Чертёж: виды, скрытые линии, размеры, лист ======================= */
+const drwCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const drwDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const drwNorm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const DRW_VIEWS = {
+  front:{ f:[0, 1, 0], up:[0, 0, 1], name:'Вид спереди' }, top:{ f:[0, 0, -1], up:[0, 1, 0], name:'Вид сверху' },
+  left:{ f:[1, 0, 0], up:[0, 0, 1], name:'Вид слева' }, right:{ f:[-1, 0, 0], up:[0, 0, 1], name:'Вид справа' },
+  iso:{ f:drwNorm([-1, 1, -1]), up:[0, 0, 1], name:'Изометрия' } };
+// рёбра сетки: граница/нерегулярные всегда, между двумя гранями — при остром угле или как силуэт (зависит от вида)
+function drwEdges(P){
+  const bb = fixBBox(P), eps = Math.max(1e-4, bb.diag * 1e-5), w = fixWeld(P, eps), V = w.V, F = w.idx, nT = F.length / 3;
+  const fn = new Float32Array(nT * 3), ok = new Uint8Array(nT);
+  for (let t = 0; t < nT; t++) {
+    const a = F[t * 3] * 3, b = F[t * 3 + 1] * 3, c = F[t * 3 + 2] * 3, ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
+    if (l > eps * eps * 0.1) { fn[t * 3] = nx / l; fn[t * 3 + 1] = ny / l; fn[t * 3 + 2] = nz / l; ok[t] = 1; }
+  }
+  const E = fixEdges(F, V.length / 3), N = E.N, ea = [], eb = [], f1 = [], f2 = [], always = [];
+  const push = (key, h1, h2, alw) => { const a = Math.floor(key / N), b = key - a * N; ea.push(a); eb.push(b); f1.push(h1 === undefined ? -1 : (h1 / 3 | 0)); f2.push(h2 === undefined ? -1 : (h2 / 3 | 0)); always.push(alw ? 1 : 0); };
+  for (const [key, h1] of E.e1) {
+    const h2 = E.e2.get(key);
+    if (h2 === undefined) push(key, h1, undefined, 1);
+    else if (E.eN.has(key)) push(key, h1, h2, 1);
+    else push(key, h1, h2, 0);
+  }
+  return { V, F, fn, ok, ea:Int32Array.from(ea), eb:Int32Array.from(eb), f1:Int32Array.from(f1), f2:Int32Array.from(f2), always:Uint8Array.from(always), diag:bb.diag, bb };
+}
+function drwView(G, view, opt = {}){
+  const f = view.f, rt = drwNorm(drwCross(f, view.up)), up = drwNorm(drwCross(rt, f)), V = G.V, nV = V.length / 3, F = G.F, nT = F.length / 3;
+  const sx = new Float64Array(nV), sy = new Float64Array(nV), sd = new Float64Array(nV);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < nV; i++) { const p = [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]]; sx[i] = drwDot(p, rt); sy[i] = drwDot(p, up); sd[i] = drwDot(p, f);
+    if (sx[i] < minX) minX = sx[i]; if (sx[i] > maxX) maxX = sx[i]; if (sy[i] < minY) minY = sy[i]; if (sy[i] > maxY) maxY = sy[i]; }
+  const w = Math.max(maxX - minX, 1e-6), h = Math.max(maxY - minY, 1e-6), ppm = Math.min(1400 / Math.max(w, h), 60), pad = 4, W = Math.ceil(w * ppm) + pad * 2 + 1, H = Math.ceil(h * ppm) + pad * 2 + 1;
+  const z = new Float32Array(W * H).fill(Infinity);
+  for (let t = 0; t < nT; t++) {
+    const a = F[t * 3], b = F[t * 3 + 1], c = F[t * 3 + 2];
+    const x0 = (sx[a] - minX) * ppm + pad, y0 = (maxY - sy[a]) * ppm + pad, x1 = (sx[b] - minX) * ppm + pad, y1 = (maxY - sy[b]) * ppm + pad, x2 = (sx[c] - minX) * ppm + pad, y2 = (maxY - sy[c]) * ppm + pad;
+    const den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2); if (Math.abs(den) < 1e-9) continue;
+    const d0 = sd[a], d1 = sd[b], d2 = sd[c], xa = Math.max(0, Math.floor(Math.min(x0, x1, x2))), xb = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2))), ya = Math.max(0, Math.floor(Math.min(y0, y1, y2))), yb = Math.min(H - 1, Math.ceil(Math.max(y0, y1, y2)));
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      const px = x + 0.5, py = y + 0.5, l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / den, l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / den, l2 = 1 - l0 - l1;
+      if (l0 < -1e-4 || l1 < -1e-4 || l2 < -1e-4) continue;
+      const d = l0 * d0 + l1 * d1 + l2 * d2, i = y * W + x; if (d < z[i]) z[i] = d;
+    }
+  }
+  const tol = 3 / ppm + 0.003 * G.diag, ang = Math.cos((opt.angle ?? 35) * Math.PI / 180);
+  const visible = (px, py, d) => { const ix = Math.floor(px), iy = Math.floor(py); let m = -Infinity;      // скрыто, только если ВСЕ соседние пиксели закрыты чем-то ближе (иначе силуэты кривых поверхностей считались бы скрытыми)
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = ix + dx, y = iy + dy; if (x < 0 || y < 0 || x >= W || y >= H) { m = Infinity; continue; } const q = z[y * W + x]; if (q > m) m = q; } return d <= m + tol; };
+  const vis = [], hid = [], nE = G.ea.length;
+  for (let e = 0; e < nE; e++) {
+    let feat = G.always[e] === 1;
+    if (!feat) {
+      const a = G.f1[e], b = G.f2[e]; if (!G.ok[a] || !G.ok[b]) feat = true;
+      else {
+        const n1 = [G.fn[a * 3], G.fn[a * 3 + 1], G.fn[a * 3 + 2]], n2 = [G.fn[b * 3], G.fn[b * 3 + 1], G.fn[b * 3 + 2]];
+        if (drwDot(n1, n2) < ang) feat = true; else if (drwDot(n1, f) * drwDot(n2, f) < 0) feat = true;       // острое ребро или силуэт
+      }
+    }
+    if (!feat) continue;
+    const a = G.ea[e], b = G.eb[e], ax = (sx[a] - minX) * ppm + pad, ay = (maxY - sy[a]) * ppm + pad, bx = (sx[b] - minX) * ppm + pad, by = (maxY - sy[b]) * ppm + pad, len = Math.hypot(bx - ax, by - ay);
+    const n = Math.max(1, Math.ceil(len / 1.5)); let cur = null;
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n, tm = (k + 0.5) / n, v = visible(ax + (bx - ax) * tm, ay + (by - ay) * tm, sd[a] + (sd[b] - sd[a]) * tm);
+      if (cur && cur.v === v) cur.t1 = t1; else { if (cur) (cur.v ? vis : hid).push(cur.s()); cur = { v, t1, s:() => [sx[a] + (sx[b] - sx[a]) * t0, sy[a] + (sy[b] - sy[a]) * t0, sx[a] + (sx[b] - sx[a]) * cur.t1, sy[a] + (sy[b] - sy[a]) * cur.t1] }; }
+    }
+    if (cur) (cur.v ? vis : hid).push(cur.s());
+  }
+  return { vis, hid, minX, maxX, minY, maxY, w, h };
+}
+const DRW_SCALES = [10, 5, 4, 2.5, 2, 1, 0.5, 0.4, 0.25, 0.2, 0.1, 0.05, 0.04, 0.025, 0.02, 0.01];
+const DRW_SHEETS = { a4l:[297, 210, 'A4 альбомный'], a4p:[210, 297, 'A4 книжный'], a3l:[420, 297, 'A3 альбомный'] };
+const drwScaleText = s => s >= 1 ? (+s.toFixed(2)) + ':1' : '1:' + (+(1 / s).toFixed(2));
+const drwEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+function drwFmt(len){ return (+len.toFixed(len < 10 ? 2 : 1)).toString().replace('.', ','); }
+// компоновка листа и сборка SVG. G — рёбра модели (drwEdges), opt: sheet, proj ('gost'|'third'), scale (0 = авто), hid ('auto'|'yes'|'no'), iso, title, note, angle, date
+function drwSheet(G, opt){
+  const [SW, SH] = DRW_SHEETS[opt.sheet] || DRW_SHEETS.a4l, bb = G.bb, Wd = bb.max[0] - bb.min[0], Dd = bb.max[1] - bb.min[1], Hd = bb.max[2] - bb.min[2], third = opt.proj === 'third';
+  const FR = { l:20, t:5, r:5, b:5 }, TBh = 30, TBw = 130, gap = 26, ml = 18, mt = 15;
+  const area = { x:FR.l + 4, y:FR.t + 4, w:SW - FR.l - FR.r - 8, h:SH - FR.t - FR.b - 8 - TBh - 2 };
+  const needW = s => ml + (Wd + Dd) * s + gap, needH = s => mt + (Hd + Dd) * s + gap;
+  let s = opt.scale > 0 ? opt.scale : (DRW_SCALES.find(k => needW(k) <= area.w && needH(k) <= area.h) || DRW_SCALES[DRW_SCALES.length - 1]);
+  const warn = needW(s) > area.w + 1 || needH(s) > area.h + 1 ? 'Деталь не помещается на лист в этом масштабе: выберите масштаб мельче или лист больше' : '';
+  const bw = needW(s), bh = needH(s), bx = area.x + (area.w - bw) / 2, by = area.y + (area.h - bh) / 2;
+  const fx = bx + ml, fyTop = third ? by + mt + gap + Dd * s : by + mt;            // верх главного вида
+  const topY = third ? by + mt : fyTop + Hd * s + gap, sideX = fx + Wd * s + gap;
+  let angle = opt.angle ?? 35, views = null;
+  for (let it = 0; it < 5; it++) {
+    views = { front:drwView(G, DRW_VIEWS.front, { angle }), top:drwView(G, DRW_VIEWS.top, { angle }), side:drwView(G, third ? DRW_VIEWS.right : DRW_VIEWS.left, { angle }) };
+    const tot = Object.values(views).reduce((q, v) => q + v.vis.length, 0); if (tot <= 40000 || angle >= 70) break; angle = Math.min(75, angle * 1.4);
+  }
+  const showHid = opt.hid === 'yes' || (opt.hid !== 'no' && Object.values(views).every(v => v.hid.length < 2500));
+  const out = [], P = n => (+n.toFixed(2));
+  const seg = (list, tx, ty, sc) => { let d = ''; for (const [x1, y1, x2, y2] of list) d += `M${P(tx + x1 * sc)} ${P(ty - y1 * sc)}L${P(tx + x2 * sc)} ${P(ty - y2 * sc)}`; return d; };
+  const place = (v, vx, vyTop, sc, label, lx, ldy = 6) => {       // vx — левый край, vyTop — верх вида на листе
+    const tx = vx - v.minX * sc, ty = vyTop + v.maxY * sc;
+    if (showHid && v.hid.length) out.push(`<path d="${seg(v.hid, tx, ty, sc)}" fill="none" stroke="#333" stroke-width="0.18" stroke-dasharray="1.8 1" stroke-linecap="round"/>`);
+    out.push(`<path d="${seg(v.vis, tx, ty, sc)}" fill="none" stroke="#000" stroke-width="0.4" stroke-linecap="round" stroke-linejoin="round"/>`);
+    if (label) out.push(`<text x="${P(lx ?? vx + v.w * sc / 2)}" y="${P(vyTop + v.h * sc + ldy)}" font-size="3.6" text-anchor="middle" fill="#000">${drwEsc(label)}</text>`);
+  };
+  const fv = views.front, tv2 = views.top, sv = views.side;
+  place(fv, fx, fyTop, s, DRW_VIEWS.front.name, undefined, third ? 15 : 6);
+  place(tv2, fx, topY, s, DRW_VIEWS.top.name);
+  place(sv, sideX, fyTop, s, third ? DRW_VIEWS.right.name : DRW_VIEWS.left.name, undefined, third ? 15 : 6);
+  // изометрия в свободной четверти
+  if (opt.iso !== false) {
+    // свободная четверть: от бокового вида до правого края листа и до нижнего (1-й угол) или верхнего (3-й угол) края рабочей области
+    const cx0 = sideX, cw = area.x + area.w - cx0, cy0 = third ? area.y : fyTop + Hd * s + gap, ch = third ? topY + Dd * s - area.y : area.y + area.h - cy0;
+    if (cw >= 30 && ch >= 36) {
+      const iv = drwView(G, DRW_VIEWS.iso, { angle }), is = Math.min((cw * 0.92) / iv.w, (ch * 0.9 - 7) / iv.h, s * 3);
+      place(iv, cx0 + (cw - iv.w * is) / 2, cy0 + (ch - 7 - iv.h * is) / 2, is, 'Изометрия (без масштаба)');
+    }
+  }
+  // размеры
+  const AR = 2.4, dimStyle = 'stroke="#000" stroke-width="0.2" fill="none"', arrow = (x, y, dx, dy) => `<path d="M${P(x)} ${P(y)}L${P(x - dx * AR + dy * 0.45)} ${P(y - dy * AR - dx * 0.45)}L${P(x - dx * AR - dy * 0.45)} ${P(y - dy * AR + dx * 0.45)}Z" fill="#000"/>`;
+  const dimH = (x1, x2, yObj, yDim, len) => { const dir = yDim < yObj ? -1 : 1; out.push(`<path d="M${P(x1)} ${P(yObj + dir)}L${P(x1)} ${P(yDim + dir * 2)}M${P(x2)} ${P(yObj + dir)}L${P(x2)} ${P(yDim + dir * 2)}M${P(x1)} ${P(yDim)}L${P(x2)} ${P(yDim)}" ${dimStyle}/>`, arrow(x1, yDim, -1, 0), arrow(x2, yDim, 1, 0), `<text x="${P((x1 + x2) / 2)}" y="${P(yDim - 1)}" font-size="3.6" text-anchor="middle">${drwFmt(len)}</text>`); };
+  const dimV = (y1, y2, xObj, xDim, len) => { const dir = xDim < xObj ? -1 : 1; out.push(`<path d="M${P(xObj + dir)} ${P(y1)}L${P(xDim + dir * 2)} ${P(y1)}M${P(xObj + dir)} ${P(y2)}L${P(xDim + dir * 2)} ${P(y2)}M${P(xDim)} ${P(y1)}L${P(xDim)} ${P(y2)}" ${dimStyle}/>`, arrow(xDim, y1, 0, -1), arrow(xDim, y2, 0, 1), `<text transform="translate(${P(xDim - 1)} ${P((y1 + y2) / 2)}) rotate(-90)" font-size="3.6" text-anchor="middle">${drwFmt(len)}</text>`); };
+  const dimOn = len => len > 1e-6;
+  if (dimOn(Wd)) dimH(fx, fx + Wd * s, third ? fyTop + Hd * s : fyTop, third ? fyTop + Hd * s + 8 : fyTop - 8, Wd);
+  if (dimOn(Hd)) dimV(fyTop, fyTop + Hd * s, fx, fx - 8, Hd);
+  if (dimOn(Dd)) dimV(topY, topY + Dd * s, fx, fx - 8, Dd);
+  // рамка и основная надпись
+  const fl = FR.l, ft = FR.t, fr = SW - FR.r, fb = SH - FR.b, tx0 = fr - TBw, ty0 = fb - TBh;
+  const cell = (x, y, w, h, txt, size = 3, bold = false, anchor = 'start') => `<text x="${P(anchor === 'middle' ? x + w / 2 : x + 1.5)}" y="${P(y + h - 2)}" font-size="${size}" ${bold ? 'font-weight="bold" ' : ''}text-anchor="${anchor}">${drwEsc(txt)}</text>`;
+  const title = (opt.title || 'Без названия').slice(0, 40), note = (opt.note || '').slice(0, 40);
+  const tb = [`<rect x="${tx0}" y="${ty0}" width="${TBw}" height="${TBh}" fill="#fff" stroke="#000" stroke-width="0.7"/>`,
+    `<path d="M${tx0} ${ty0 + 12}L${fr} ${ty0 + 12}M${tx0 + 80} ${ty0}L${tx0 + 80} ${fb}M${tx0 + 80} ${ty0 + 21}L${fr} ${ty0 + 21}M${tx0 + 105} ${ty0 + 12}L${tx0 + 105} ${ty0 + 21}" stroke="#000" stroke-width="0.35" fill="none"/>`,
+    cell(tx0, ty0, 80, 12, title, 5, true), cell(tx0, ty0 + 12, 80, 9, 'Габариты, мм: ' + drwFmt(Wd) + ' × ' + drwFmt(Dd) + ' × ' + drwFmt(Hd), 3), cell(tx0, ty0 + 21, 80, 9, note ? 'Примечание: ' + note : 'Размеры в миллиметрах', 3),
+    cell(tx0 + 80, ty0, 50, 12, 'Масштаб ' + drwScaleText(s), 3.6, true), cell(tx0 + 80, ty0 + 12, 25, 9, third ? '3-й угол' : '1-й угол', 2.8), cell(tx0 + 105, ty0 + 12, 25, 9, 'Лист 1/1', 2.8), cell(tx0 + 80, ty0 + 21, 50, 9, (opt.date || '') + '  Мастерская 3D', 2.8)];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SW}mm" height="${SH}mm" viewBox="0 0 ${SW} ${SH}" font-family="Arial, Helvetica, sans-serif"><rect width="${SW}" height="${SH}" fill="#fff"/><rect x="0.3" y="0.3" width="${SW - 0.6}" height="${SH - 0.6}" fill="none" stroke="#999" stroke-width="0.15"/><rect x="${fl}" y="${ft}" width="${fr - fl}" height="${fb - ft}" fill="none" stroke="#000" stroke-width="0.7"/>${out.join('')}${tb.join('')}</svg>`;
+  return { svg, scale:s, warn, hidden:showHid, hiddenCount:views.front.hid.length + views.top.hid.length + views.side.hid.length, angle, ext:[Wd, Dd, Hd] };
+}
+
+/* ---- чертёж: окно, просмотр, сохранение ---- */
+const DRW = { sheet:'a4l', proj:'gost', scale:0, hid:'auto', iso:true, note:'' };
+function drwItems(){ const sel = selection.length ? printable([...selection]) : []; return sel.length ? sel : printable(visibleItems()); }
+async function drwDo(v){
+  Object.assign(DRW, { sheet:v.sheet, proj:v.proj, scale:+v.scale || 0, hid:v.hid, iso:v.iso, note:v.note });
+  const items = drwItems(); if (!items.length) return 'Нет фигур для чертежа. Добавьте или выберите фигуру';
+  return bldBusy(async () => {
+    const P = worldTris(items); if (P.length < 9) return 'Фигура пустая';
+    const G = drwEdges(P);
+    const res = drwSheet(G, { sheet:v.sheet, proj:v.proj, scale:+v.scale || 0, hid:v.hid, iso:v.iso, title:v.title || projectName, note:v.note, date:new Date().toLocaleDateString('ru') });
+    drwPreview(res, v.title || projectName);
+    return res.warn || '';
+  });
+}
+function drwSavePng(svg, wmm, hmm, name){
+  const img = new Image(), url = URL.createObjectURL(new Blob([svg], { type:'image/svg+xml' }));
+  img.onload = () => {
+    const k = 300 / 25.4, c = document.createElement('canvas'); c.width = Math.round(wmm * k); c.height = Math.round(hmm * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    c.toBlob(b => b && download(name + '.png', b, 'image/png').then(n => n && toast('Сохранено: ' + n)));
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Не удалось собрать картинку'); }; img.src = url;
+}
+function drwPrint(svg, wmm, hmm){
+  const w = window.open('', '_blank'); if (!w) return toast('Браузер заблокировал окно печати. Разрешите всплывающие окна для этой страницы');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Чертёж</title><style>@page{size:${wmm}mm ${hmm}mm;margin:0}html,body{margin:0;padding:0;background:#fff}svg{display:block}</style></head><body>${svg}<script>setTimeout(function(){window.print()},300)<\/script></body></html>`);
+  w.document.close();
+}
+function drwPreview(res, title){
+  const m = /width="([\d.]+)mm" height="([\d.]+)mm"/.exec(res.svg), wmm = +m[1], hmm = +m[2], name = ('Чертёж ' + title).replace(/[^\p{L}\d ._-]/gu, '').slice(0, 60);
+  const show = res.svg.replace(/width="[\d.]+mm" height="[\d.]+mm"/, 'style="width:100%;height:auto;display:block"');
+  showModal({ title:'Чертёж: ' + title, wide:true,
+    body:`<div style="background:#fff;border-radius:6px;overflow:auto;max-height:62vh">${show}</div>
+      <div class="hint" style="margin-top:8px">Масштаб ${drwScaleText(res.scale)}. Размеры: ${res.ext.map(drwFmt).join(' × ')} мм. ${res.hidden ? 'Скрытые линии показаны штрихом.' : 'Скрытые линии не показаны.'} «Печать / PDF»: в окне печати выберите «Сохранить как PDF», масштаб 100% (без полей).</div>`,
+    buttons:[{ label:'Закрыть', action:closeModal },
+      { label:'Скачать PNG', action:() => drwSavePng(res.svg, wmm, hmm, name) },
+      { label:'Скачать SVG', action:async () => { const n = await download(name + '.svg', res.svg, 'image/svg+xml'); if (n) toast('Сохранено: ' + n); } },
+      { label:'Печать / PDF', action:() => drwPrint(res.svg, wmm, hmm), primary:true }] });
+}
+function drwDialog(){
+  if (!drwItems().length) return toast('Нет фигур для чертежа. Добавьте или выберите фигуру');
+  bldDlg('Чертёж: виды и размеры', [
+    { k:'sel', id:'sheet', l:'Лист', v:DRW.sheet, o:Object.entries(DRW_SHEETS).map(([k, x]) => [k, x[2]]) },
+    { k:'sel', id:'proj', l:'Расположение видов', v:DRW.proj, o:[['gost', 'ГОСТ (1-й угол): вид сверху под главным, слева — справа'], ['third', '3-й угол (США): вид сверху над главным']] },
+    { k:'sel', id:'scale', l:'Масштаб', v:String(DRW.scale), o:[['0', 'Авто (самый крупный, что влезает)'], ['10', '10:1'], ['5', '5:1'], ['2', '2:1'], ['1', '1:1'], ['0.5', '1:2'], ['0.2', '1:5'], ['0.1', '1:10'], ['0.05', '1:20'], ['0.02', '1:50']] },
+    { k:'sel', id:'hid', l:'Скрытые линии (штрихом)', v:DRW.hid, o:[['auto', 'Авто (если не слишком много)'], ['yes', 'Показать'], ['no', 'Не показывать']] },
+    { k:'chk', id:'iso', l:'Добавить изометрию в свободную четверть', v:DRW.iso },
+    { k:'txt', id:'title', l:'Название в рамке', v:projectName },
+    { k:'txt', id:'note', l:'Примечание (материал и т. п.)', v:DRW.note }],
+    'Построить', drwDo,
+    'Берутся выбранные фигуры или все на столе. Размеры: ширина, высота и глубина. Линии рисуются по острым рёбрам и контуру, поэтому у органических фигур (шар, статуэтка) будет только контур и видимые изгибы.');
+}
+
+/* ======================= Своя библиотека деталей ======================= */
+// Хранится в IndexedDB браузера (отдельная база, не зависит от проектов). Можно выгрузить в файл .m3dlib и загрузить на другом устройстве.
+const LIB = { db:null, list:[] };
+function libDb(){
+  return LIB.db || (LIB.db = new Promise((ok, no) => {
+    const q = indexedDB.open('m3d-lib', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('parts', { keyPath:'id' });
+    q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+  }));
+}
+async function libTx(mode, fn){ const db = await libDb(); return new Promise((ok, no) => { const t = db.transaction('parts', mode); const r = fn(t.objectStore('parts')); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }); }
+const libAll = async () => ((await libTx('readonly', s => s.getAll())) || []).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+const libPut = p => libTx('readwrite', s => s.put(p));
+const libDel = id => libTx('readwrite', s => s.delete(id));
+function libThumb(P, size = 96){
+  // изометрия плоской закраской: чисто 2D, без three.js
+  const n = P.length / 9, c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'); if (!n) return c.toDataURL('image/png');
+  const f = [-1, 1, -1], fl = Math.hypot(...f), fw = f.map(x => x / fl), up = [0, 0, 1];
+  const rt = [fw[1] * up[2] - fw[2] * up[1], fw[2] * up[0] - fw[0] * up[2], fw[0] * up[1] - fw[1] * up[0]], rl = Math.hypot(...rt), R = rt.map(x => x / rl);
+  const U = [R[1] * fw[2] - R[2] * fw[1], R[2] * fw[0] - R[0] * fw[2], R[0] * fw[1] - R[1] * fw[0]];
+  const step = Math.max(1, Math.floor(n / 25000)), T = [];
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let t = 0; t < n; t += step) {
+    const i = t * 9, q = [];
+    for (let k = 0; k < 3; k++) { const x = P[i + k * 3], y = P[i + k * 3 + 1], z = P[i + k * 3 + 2]; q.push([x * R[0] + y * R[1] + z * R[2], x * U[0] + y * U[1] + z * U[2], x * fw[0] + y * fw[1] + z * fw[2]]); }
+    const a = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], b = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+    let nz = a[0] * b[1] - a[1] * b[0]; const nl = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], nz) || 1;
+    const nx = (a[1] * b[2] - a[2] * b[1]) / nl, ny = (a[2] * b[0] - a[0] * b[2]) / nl; nz /= nl;
+    const sh = 0.45 + 0.55 * Math.abs(nx * 0.3 + ny * 0.8 + nz * 0.5) / 1;   // свет сверху-слева
+    T.push({ q, d:(q[0][2] + q[1][2] + q[2][2]) / 3, sh:Math.min(1, sh) });
+    for (const p of q) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  }
+  T.sort((a, b) => b.d - a.d);
+  const k = (size - 10) / Math.max(x1 - x0, y1 - y0, 1e-6), ox = (size - (x1 - x0) * k) / 2, oy = (size - (y1 - y0) * k) / 2;
+  for (const t of T) {
+    const v = Math.round(60 + 170 * t.sh); g.fillStyle = g.strokeStyle = `rgb(${v},${Math.round(v * .93)},${Math.round(v * .85)})`; g.lineWidth = .6;
+    g.beginPath(); t.q.forEach((p, i) => { const X = ox + (p[0] - x0) * k, Y = size - (oy + (p[1] - y0) * k); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); g.stroke();
+  }
+  return c.toDataURL('image/png');
+}
+function libPack(items){
+  const b = selBox(items), tx = -(b.min.x + b.max.x) / 2, ty = -(b.min.y + b.max.y) / 2, tz = -b.min.z;
+  const S = items.map(serializeItem), geos = {}, ids = new Set();
+  const T = new THREE.Matrix4().makeTranslation(tx, ty, tz);
+  for (const d of S) d.m = T.clone().multiply(new THREE.Matrix4().fromArray(d.m)).toArray();
+  const walk = d => { if (d.type === 'solid') ids.add(d.params.geo); d.children?.forEach(walk); };
+  S.forEach(walk);
+  for (const id of ids) { const g = GEO_STORE.get(id).geo; geos[id] = { p:STLIO.toB64(g.attributes.position.array), n:STLIO.toB64(g.attributes.normal.array) }; }
+  const sz = b.getSize(new THREE.Vector3());
+  return { items:S, geos, size:[sz.x, sz.y, sz.z].map(v => +v.toFixed(2)) };
+}
+async function libSave(){
+  const items = selection.length ? [...selection] : [];
+  if (!items.length) return toast('Сначала выберите фигуру (или несколько), которую сохранить в библиотеку');
+  const def = items.length === 1 ? items[0].name || 'Деталь' : 'Набор из ' + items.length + ' фигур';
+  const nm = await uiPrompt('Название детали в библиотеке:', def, { title:'В мою библиотеку', max:40, ok:'Сохранить' });
+  if (!nm || !String(nm).trim()) return;
+  try {
+    const pk = libPack(items), P = worldTris(items);
+    await libPut({ id:'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name:String(nm).trim().slice(0, 40), date:new Date().toISOString(), size:pk.size, items:pk.items, geos:pk.geos, thumb:libThumb(P), tris:Math.round(P.length / 9) });
+    toast('Сохранено в библиотеку: «' + String(nm).trim() + '». Открыть: «Для печати → Моя библиотека деталей…»');
+  } catch (e) { console.error(e); uiAlert('Не получилось сохранить в библиотеку.\n' + e.message, { title:'Ошибка', type:'error' }); }
+}
+function libInsert(p){
+  const d = JSON.parse(JSON.stringify(p)), remap = {};
+  for (const [id, g] of Object.entries(d.geos || {})) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(STLIO.fromB64(g.p), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(STLIO.fromB64(g.n), 3));
+    geo.computeBoundingBox(); geo.computeBoundingSphere(); remap[id] = storeGeo(geo);
+  }
+  const fix = it => { if (it.type === 'solid') it.params.geo = remap[it.params.geo]; it.children?.forEach(fix); };
+  d.items.forEach(fix);
+  const made = d.items.map(it => buildItem(it, true));
+  // ставим справа от того, что уже есть на столе, чтобы не слиплось
+  let shift = 0;
+  if (objects.children.length) { const eb = selBox(objects.children.filter(o => o.visible)); if (isFinite(eb.max.x)) shift = eb.max.x + 10 + d.size[0] / 2; }
+  for (const o of made) { o.position.x += shift; objects.add(o); }
+  setSelection(made); commit(); updateInfo(); sfx && sfx('pop');
+  return made;
+}
+async function libExport(parts, name){
+  const s = JSON.stringify({ app:'masterskaya3d-lib', v:1, parts });
+  const n = await download(safeName(name) + '.m3dlib', s, 'application/json'); if (n) toast('Сохранено: ' + n);
+}
+function libImportFile(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.m3dlib,.json';
+  inp.onchange = async () => {
+    try {
+      const d = JSON.parse(await inp.files[0].text());
+      if (!d || d.app !== 'masterskaya3d-lib' || !Array.isArray(d.parts)) throw new Error('Это не файл библиотеки Мастерской 3D (.m3dlib)');
+      let n = 0; for (const p of d.parts) { if (!p || !p.id || !Array.isArray(p.items) || !p.geos) continue; await libPut(p); n++; }
+      toast('Добавлено деталей в библиотеку: ' + n); libDialog();
+    } catch (e) { uiAlert(e.message, { title:'Не получилось загрузить', type:'error' }); }
+  };
+  inp.click();
+}
+async function libDialog(){
+  cancelModes(); closeMenu();
+  let parts = []; try { parts = await libAll(); } catch (e) { return uiAlert('Хранилище браузера недоступно (возможно, приватный режим).\n' + e.message, { title:'Библиотека', type:'error' }); }
+  LIB.list = parts;
+  const rows = parts.map((p, i) => `<div style="display:flex;gap:10px;align-items:center;margin:6px 0;padding:6px;border:1px solid #0002;border-radius:8px">
+      <img src="${p.thumb}" width="64" height="64" style="border-radius:6px;background:#fff1;flex:none">
+      <div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="hint">${p.size.map(v => r2(v)).join(' × ')} мм · ${p.items.length} шт.</div></div>
+      <button class="mbtn" data-li="${i}">Вставить</button><button class="mbtn" data-lr="${i}" title="Переименовать">✎</button><button class="mbtn" data-le="${i}" title="Выгрузить в файл">⭳</button><button class="mbtn" data-ld="${i}" title="Удалить">✕</button></div>`).join('');
+  showModal({ title:'Моя библиотека деталей (' + parts.length + ')', wide:true,
+    body:`<div style="max-height:56vh;overflow:auto">${rows || '<div class="hint" style="padding:14px">Пока пусто. Выберите фигуру на столе и нажмите «Сохранить выбранное».</div>'}</div>
+    <div class="hint" style="margin-top:8px">Детали хранятся в этом браузере. Чтобы перенести на другое устройство (например, в шлем), выгрузите библиотеку в файл .m3dlib и загрузите там.</div>`,
+    buttons:[{ label:'Закрыть', action:closeModal },
+      { label:'Загрузить из файла', action:() => { closeModal(); libImportFile(); } },
+      { label:'Выгрузить всё', action:() => { if (!parts.length) return toast('Библиотека пуста'); libExport(parts, 'Моя библиотека деталей'); } },
+      { label:'Сохранить выбранное', primary:true, action:async () => { closeModal(); await libSave(); } }],
+    onOpen: () => {
+      const q = (a, f) => modalEl.querySelectorAll('[data-' + a + ']').forEach(b => b.onclick = () => f(parts[+b.dataset[a]]));
+      q('li', p => { closeModal(); libInsert(p); toast('Вставлено: «' + p.name + '»'); });
+      q('lr', async p => { const v = await uiPrompt('Новое название:', p.name, { title:'Переименовать', max:40 }); if (v && String(v).trim()) { p.name = String(v).trim(); await libPut(p); } libDialog(); });
+      q('le', p => libExport([p], p.name));
+      q('ld', async p => { if (await uiConfirm('Удалить «' + p.name + '» из библиотеки? Это нельзя отменить.', { danger:true, ok:'Удалить', title:'Удаление' })) { await libDel(p.id); } libDialog(); });
+    } });
+}
+
+/* ======================= Подсказки для всех органов управления ======================= */
+// Ключ — подпись кнопки или пункта меню (без «…» на конце). Подсказка появляется при наведении мыши (title).
+const UI_TIPS = {
+  // группы панели
+  'Перемещение':'Двигать, вращать и масштабировать выбранные фигуры, класть на стол, выравнивать',
+  'Примитивы':'Готовые фигуры: куб, шар, цилиндр, конус и другие',
+  'Эскиз':'Рисование плоских контуров, из которых делают объём (выдавливание, вращение)',
+  'Построение':'Превратить эскиз в объём: выдавить или повернуть вокруг оси',
+  'Изменение':'Тянуть грани, скруглять, делать фаски, полые оболочки, зеркала, копии, удаление',
+  'Массив':'Размножить фигуру рядом или по кругу',
+  'Группа':'Склеить несколько фигур в одну группу или разобрать обратно',
+  'Комбинирование':'Объединить, вычесть или оставить пересечение фигур',
+  'Измерение':'Расстояния и габариты на модели',
+  'Текст':'Объёмная надпись',
+  'Привязка':'Прижимать фигуры к сетке или друг к другу',
+  'Материал':'Цвет, глянец, металл, стекло',
+  'Для печати':'Детали, подставки, опоры, починка, отверстия, чертёж, библиотека',
+  'Механика':'Шестерни, болты, гайки, резьба, банки, отверстия под крепёж',
+  // перемещение
+  'Переместить':'Двигать выбранное вдоль осей (стрелки на фигуре)',
+  'Повернуть':'Вращать выбранное вокруг осей, шаг угла задаётся привязкой',
+  'Масштаб':'Менять размер выбранного целиком или по осям',
+  'Положить на стол':'Опустить фигуру нижней точкой на поверхность стола',
+  'Выровнять':'Выровнять выбранные фигуры по краю или центру',
+  'Центр вращения: фигура / основание':'Переключить, вокруг какой точки вращается фигура: центра или основания',
+  // эскиз
+  'Прямоугольник':'Нарисовать прямоугольный контур на столе или грани',
+  'Окружность':'Нарисовать круг',
+  'Многоугольник':'Нарисовать правильный многоугольник',
+  'Полилиния':'Нарисовать контур по точкам: ЛКМ — точка, двойной щелчок — замкнуть',
+  'Выдавливание':'Превратить контур в объём заданной высоты',
+  'Вращение эскиза':'Повернуть контур вокруг оси и получить тело вращения (ваза, колонна)',
+  'Вытянуть (Press/Pull)':'Выбрать грань и потянуть: фигура станет толще или тоньше',
+  'Сдвинуть (Tweak)':'Сдвинуть грань, ребро или вершину',
+  'Скругление (Fillet)':'Скруглить выбранные рёбра',
+  'Фаска (Chamfer)':'Срезать выбранные рёбра под углом',
+  'Оболочка (Shell)':'Сделать фигуру пустой внутри, оставив стенки',
+  'Зеркало по X':'Отразить фигуру по оси X',
+  'Зеркало по Y':'Отразить фигуру по оси Y',
+  'Зеркало по Z':'Отразить фигуру по оси Z (перевернуть)',
+  'Труба по линии':'Нарисовать линию и получить по ней трубку',
+  'Дублировать':'Сделать копию рядом',
+  'Копировать':'Скопировать выбранное в буфер (Ctrl+C)',
+  'Вставить':'Вставить из буфера (Ctrl+V)',
+  'Скрыть выбранное':'Убрать со стола, не удаляя',
+  'Показать все скрытые':'Вернуть скрытые фигуры',
+  'Удалить':'Удалить выбранное (Delete)',
+  'Прямоугольный массив':'Копии рядами и столбцами с заданным шагом',
+  'Круговой массив':'Копии по кругу вокруг оси',
+  'Сгруппировать':'Объединить выбранные фигуры в группу, чтобы двигать вместе',
+  'Разгруппировать':'Разобрать группу на отдельные фигуры',
+  'Выделить всё':'Выбрать все фигуры на столе (Ctrl+A)',
+  'Объединение':'Слить выбранные фигуры в одну (сложение)',
+  'Вычитание':'Вырезать вторую фигуру из первой',
+  'Пересечение':'Оставить только общую часть фигур',
+  'Расстояние между точками':'Измерить расстояние между двумя точками модели',
+  'Габариты выбранного вкл / выкл':'Показать или скрыть длину, ширину и высоту выбранного',
+  'Объёмный текст':'Надпись, выдавленная в объём',
+  'Прижать грань к грани':'Выбрать две грани, и первая фигура приставится ко второй',
+  'Привязка к сетке вкл / выкл':'Двигать фигуры шагами сетки',
+  'Стекло (прозрачный)':'Сделать выбранное прозрачным (на печать не влияет)',
+  'Материал':'Вид поверхности выбранной фигуры',
+  'Другой цвет':'Выбрать любой цвет для выбранной фигуры',
+  'Подшипник (настраиваемый)':'Рабочий подшипник из нескольких деталей с зазорами под печать',
+  'Готовая деталь':'Глаза, уши, рога, руки, ноги и другие заготовки для фигурок',
+  'Подставка с именем':'Подставка под фигуру с надписью',
+  'Штифт / шарнир между фигурами':'Соединение двух частей штифтом или шаровым шарниром',
+  'Разрезать на части':'Разрезать фигуру плоскостью и добавить штифты для склейки',
+  'Автоподдержки':'Добавить опоры под нависающие места',
+  'Сделать полой (для смолы)':'Выдолбить фигуру внутри для экономии смолы',
+  'Проверить толщину стенок':'Найти слишком тонкие места, которые не напечатаются',
+  'Починка сетки (дыры, самопересечения)':'Закрыть дыры и исправить ошибки в импортированных моделях',
+  'Отверстия узором (круг, ряд, сетка)':'Вырезать несколько отверстий по кругу, в ряд или сеткой',
+  'Моя библиотека деталей':'Сохранённые вами детали: вставить в проект, переименовать, выгрузить',
+  'Сохранить выбранное в библиотеку':'Запомнить выбранные фигуры, чтобы вставлять их в других проектах',
+  'Чертёж: виды и размеры':'Лист с видами спереди, сверху и сбоку, размерами и рамкой, для печати или PDF',
+  'Тест-плита допусков':'Маленькая плита с зазорами 0,1–0,5 мм: напечатайте и узнайте, какой зазор нужен вашему принтеру',
+  'Профиль принтера (допуски)':'Записать найденные зазоры; они подставятся в шестерни, резьбу и подшипник',
+  'Шестерня и пара шестерён':'Зубчатые колёса с настройкой зубьев и модуля',
+  'Болт, гайка, шайба':'Крепёж с резьбой, которая печатается',
+  'Труба или муфта с резьбой':'Трубка или муфта с наружной или внутренней резьбой',
+  'Банка с крышкой':'Ёмкость с резьбовой крышкой',
+  'Заклёпка':'Заклёпка для подвижных соединений',
+  'Отверстие: магнит, гайка, винт':'Гнездо под магнит, гайку или винт в выбранной фигуре',
+  // файл и общие
+  'Новый проект':'Очистить стол и начать заново',
+  'Открыть проект или STL':'Открыть файл проекта .m3d или модель .stl (Ctrl+O)',
+  'Сохранить проект':'Сохранить проект в файл .m3d (Ctrl+S)',
+  'Импорт STL':'Добавить на стол модель из файла STL',
+  'Экспорт STL для печати':'Сохранить модель для слайсера (Ctrl+E)',
+  'Поделиться: ссылка для просмотра':'Ссылка или файл, чтобы другие могли покрутить модель',
+  'Печать на 3D-принтер':'Подготовка к печати: проверка, область, время, стоимость (Ctrl+Shift+P)',
+  'Печать на принтер':'Распечатать изображение на бумаге (Ctrl+P)',
+  'Настройки':'Настройки программы (Ctrl+,)',
+  'Отмена':'Закрыть без изменений',
+  'Закрыть':'Закрыть окно',
+  'Применить':'Применить настройки',
+  'Готово':'Закрыть окно',
+  'Создать':'Создать по заданным параметрам',
+  'Понятно':'Закрыть сообщение',
+  'Сохранить':'Сохранить изменения',
+  'Не сохранять':'Закрыть без сохранения',
+  'Сохранить STL':'Сохранить модель в файл STL',
+  'Сохранить STL для слайсера':'Сохранить модель в файл STL для программы печати',
+  'Снять':'Сделать снимок',
+  'Записать':'Записать видео оборота',
+  'Скопировать ссылку':'Скопировать ссылку в буфер обмена',
+  'Файл просмотра (.html)':'Сохранить один файл, который открывается в любом браузере',
+  'Печать / PDF':'Открыть окно печати; там можно выбрать «Сохранить как PDF»',
+  'Скачать PNG':'Сохранить картинку 300 точек на дюйм',
+  'Скачать SVG':'Сохранить векторный чертёж',
+  'Загрузить из файла':'Добавить детали из файла библиотеки .m3dlib',
+  'Выгрузить всё':'Сохранить всю библиотеку в файл .m3dlib (резервная копия или перенос)',
+  'Сохранить выбранное':'Запомнить выбранные фигуры в библиотеке',
+  'Копировать смету':'Скопировать расчёт стоимости в буфер обмена',
+  'Подсветить проблемы':'Показать на модели места, которые могут не напечататься',
+  'Область на столе':'Проверить, помещается ли модель в область печати',
+  'Поставить в центр':'Поставить выбранное в центр стола',
+  'Отверстия в грани':'Выбранная плоская грань: задать число отверстий, диаметр и расстояние мышью',
+  'Выбрать всю фигуру':'Снять выделение граней и выбрать фигуру целиком',
+  'Цвет':'Цвет выбранного',
+  'Зеркало':'Отразить фигуру или сделать зеркальную копию',
+  'Грани и рёбра':'Режим выбора отдельных граней, рёбер или вершин',
+  'Переименовать':'Изменить название фигуры',
+  'Скрыть':'Убрать со стола, не удаляя',
+  'Добавить фигуру':'Поставить на стол новую фигуру',
+  'Новый эскиз':'Начать рисование контура',
+  'Вид':'Камера и показ',
+  'Домой':'Вернуть камеру в исходное положение',
+  'Показать всё':'Вписать все фигуры в кадр',
+  'Красивый кадр (PNG)':'Сохранить картинку модели в высоком качестве',
+  'Оборот 360°: видео или GIF':'Запись вращения модели',
+  'Проверка печати: подсветить проблемы':'Подсветить тонкие стенки, нависания и дыры',
+  'Убрать подсветку проблем':'Выключить подсветку проверки печати',
+  'Высота фигурки':'Задать высоту модели; остальные размеры изменятся пропорционально',
+  'Добавить заметку-подпись':'Текстовая заметка над выбранной фигурой',
+  'Размеры выбранной фигуры (длина, ширина, высота)':'Нанести размерные линии прямо на модель',
+  'Список заметок':'Все заметки: посмотреть и удалить',
+  'Стереть все заметки':'Удалить все заметки и размеры',
+  'Отменить':'Отменить последнее действие (Ctrl+Z)',
+  'Повторить':'Вернуть отменённое (Ctrl+Y)',
+  'Детали и печать':'Заготовки, подставки, опоры',
+  'Пересобрать':'Построить заново с новыми параметрами',
+  'Гнездо в фигуре':'Вырезать гнездо в выбранной фигуре',
+  'Печать':'Открыть окно печати',
+  'Подшипник':'Рабочий подшипник с зазорами под печать',
+  'Прямоугольный':'Массив рядами и столбцами','Круговой':'Массив по кругу',
+  'Куб':'Поставить куб на стол', 'Сфера':'Поставить шар на стол', 'Цилиндр':'Поставить цилиндр на стол', 'Конус':'Поставить конус на стол', 'Тор':'Поставить бублик (тор) на стол', 'Клин':'Поставить клин на стол', 'Призма':'Поставить призму на стол', 'Пирамида':'Поставить пирамиду на стол', 'Полусфера':'Поставить полусферу на стол',
+  'Зеркальная копия по X (через центр стола)':'Копия, отражённая по X через центр стола',
+  'Зеркальная копия по Y (через центр стола)':'Копия, отражённая по Y через центр стола',
+  'Зеркальная копия по X (у грани)':'Копия, отражённая по X вплотную к фигуре: удобно для симметричных частей',
+  'Зеркальная копия по Y (у грани)':'Копия, отражённая по Y вплотную к фигуре',
+  'Зеркальная копия по Z (сверху)':'Копия, отражённая по Z и поставленная сверху'
+};
+const UI_COLOR_NAMES = ['Белый', 'Бирюзовый', 'Голубой', 'Жёлтый', 'Зелёный', 'Коричневый', 'Красный', 'Оранжевый', 'Розовый', 'Серый', 'Синий', 'Фиолетовый', 'Чёрный'];
+const uiTipKey = t => String(t || '').replace(/\s+/g, ' ').replace(/[…:]+\s*$/, '').trim();
+function uiTipApply(root){
+  if (!root || !root.querySelectorAll) return;
+  const els = root.matches && root.matches('button,.dd-item,.cm-item,.tool') ? [root, ...root.querySelectorAll('button,.dd-item,.cm-item,.tool')] : root.querySelectorAll('button,.dd-item,.cm-item,.tool');
+  for (const e of els) {
+    if (e.title && !e.dataset.tipAuto) continue;
+    const l = e.querySelector('.l, .cap'), raw = (l || e).textContent;
+    const k = uiTipKey(raw);
+    const t = UI_TIPS[k] || UI_TIPS[k.replace(/\s*вкл \/ выкл$/, '')] || (UI_COLOR_NAMES.includes(k) ? 'Покрасить выбранное: ' + k.toLowerCase() : /^Материал: /.test(k) ? 'Вид поверхности выбранного: ' + k.slice(10).toLowerCase() : '');
+    if (t) { e.title = t; e.dataset.tipAuto = '1'; }
+  }
+}
+{
+  const set = (id, t) => { const e = document.getElementById(id); if (e && !e.title) e.title = t; };
+  set('plateSel', 'Размер стола вашего принтера'); set('stepSel', 'Шаг сетки при перемещении'); set('colorPick', 'Цвет выбранной фигуры'); set('fileBtn', 'Файл: проекты, импорт, экспорт, печать, настройки');
+  uiTipApply(document.body);
+  new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) uiTipApply(n); }).observe(document.body, { childList:true, subtree:true });
+}
+
 const BLD_MENU = [
+  { label:'Моя библиотека деталей…', action:() => libDialog() },
+  { label:'Сохранить выбранное в библиотеку…', action:() => libSave() },
+  { label:'Чертёж: виды и размеры…', action:() => drwDialog() },
   { label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog() },
   { label:'Тест-плита допусков…', action:() => tolPlateDialog() },
   { label:'Профиль принтера (допуски)…', action:() => tolProfileDialog() },
@@ -7940,6 +8429,73 @@ function xrWrap(c, text, maxW){
   for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
   if (cur) lines.push(cur); return lines;
 }
+const XR_TIPS_X = {
+  'undo!':'Вернуть только что отменённое действие (кнопка исчезнет через несколько секунд)',
+  'nt:col':'Сменить цвет линий и подписей. Цвет меняется по кругу',
+  'nt:thin':'Сделать линию тоньше',
+  'nt:thick':'Сделать линию толще',
+  'nt:vis':'Спрятать или показать все заметки (они остаются в проекте)',
+  'nt:undo':'Убрать последнюю заметку',
+  'nt:clr':'Стереть все заметки. Отменить это нельзя',
+  'nt:n':'Сколько заметок сейчас в проекте',
+  'mc:size':'Размер резьбы для болта, гайки и отверстий. Нажатие переключает М3, М4, М5, М6, М8, М10, М12',
+  'mc:L':'Длина болта в мм. Нажатие переключает значения по кругу',
+  'mc:z':'Число зубьев шестерни. Нажатие переключает значения по кругу',
+  'mc:m':'Модуль зуба: чем больше, тем крупнее зубья. Переключается по кругу',
+  'mc:beta':'Наклон зубьев: 0° прямые, 15° и 30° косые (тише, но сложнее печатать)',
+  'mc:bolt':'Поставить болт выбранного размера справа от фигуры',
+  'mc:nut':'Поставить гайку выбранного размера',
+  'mc:washer':'Поставить шайбу выбранного размера',
+  'mc:rivet':'Поставить заклёпку для подвижного соединения',
+  'mc:gear':'Поставить шестерню с выбранным числом зубьев и модулем',
+  'mc:pair':'Поставить пару шестерён, которые зацепляются (вторая крупнее в полтора раза)',
+  'mc:tube':'Поставить трубу или муфту с резьбой',
+  'mc:jar':'Поставить банку с резьбовой крышкой',
+  'mc:hmag':'Вырезать в выбранной фигуре гнездо под магнит',
+  'mc:hnut':'Вырезать в выбранной фигуре гнездо под гайку',
+  'mc:hbolt':'Вырезать в выбранной фигуре отверстие под винт',
+  'bd:brg':'Поставить рабочий подшипник выбранного типоразмера',
+  'bd:brgp':'Типоразмер подшипника. Нажатие переключает по кругу',
+  'bd:sz':'Масштаб заготовок и подставки. Нажатие переключает значения по кругу',
+  'bd:txt':'Ввести надпись для подставки с клавиатуры',
+  'bd:shape':'Форма подставки: круглая или прямоугольная',
+  'bd:engr':'Надпись на подставке: вдавленная (гравировка) или выступающая',
+  'bd:ax':'Ось, вдоль которой режется фигура (X, Y или Z)',
+  'bd:pct':'Где резать: доля от высоты фигуры (25–75%)',
+  'cp:ax':'Копии будут идти вдоль оси X', 'cp:ay':'Копии будут идти вдоль оси Y', 'cp:az':'Копии будут идти вдоль оси Z',
+  'cp:n-':'Меньше копий', 'cp:n+':'Больше копий', 'cp:nv':'Сколько копий получится',
+  'cp:g-':'Уменьшить зазор между копиями (можно уйти в минус, тогда копии налезут)', 'cp:g+':'Увеличить зазор между копиями', 'cp:gv':'Зазор между копиями, мм', 'cp:g0':'Обнулить зазор: копии встанут вплотную',
+  'sec:x':'Режущая плоскость перпендикулярна оси X', 'sec:y':'Режущая плоскость перпендикулярна оси Y', 'sec:z':'Режущая плоскость горизонтальная (ось Z)',
+  'sec:val':'Положение режущей плоскости, мм',
+  'gfx:info':'Что даст выбранное качество кадра. Применится при следующем входе в VR',
+  'ms:n':'Сколько замеров сделано',
+  'pr:hv':'Текущая высота выбранной фигуры',
+  'nav:bld':'Детали, подставки, штифты, разрезы, поддержки и полые модели',
+  'nav:mech':'Шестерни, болты, гайки, банки и отверстия под крепёж'
+};
+const XR_TIPS_P = [
+  ['col:', 'Покрасить выбранную фигуру в этот цвет'],
+  ['sec:d:', 'Сдвинуть режущую плоскость на столько миллиметров'],
+  ['pj:save:', 'Сохранить проект в этот слот в браузере. Нажать дважды, если слот уже занят'],
+  ['pj:open:', 'Открыть проект из этого слота. Несохранённое будет потеряно: приложение спросит ещё раз'],
+  ['pj:info:', 'Что лежит в слоте: название, число фигур и время сохранения'],
+  ['pr:d:', 'Изменить высоту выбранной фигуры на столько миллиметров'],
+  ['pr:h:', 'Задать высоту выбранной фигуры этим значением'],
+  ['bd:p:', 'Поставить эту заготовку справа от фигуры'],
+  ['ls:sel:', 'Выбрать эту фигуру'],
+  ['ls:eye:', 'Скрыть эту фигуру со стола или показать обратно'],
+  ['ls:solo:', 'Оставить на столе только эту фигуру, остальные скрыть'],
+  ['kb:', 'Клавиша: нажмите лучом'],
+  ['k:', 'Цифра: нажмите лучом']
+];
+function xrTipFor(id){
+  if (!id) return '';
+  if (XR_TIPS[id]) return XR_TIPS[id];
+  if (XR_TIPS_X[id]) return XR_TIPS_X[id];
+  for (const [p, t] of XR_TIPS_P) if (id.startsWith(p)) return t;
+  return '';
+}
+
 function xrHint(){
   const o = faceOp;
   if (XR.kb) return 'Нажимайте клавиши лучом. ⇧ — заглавная, ⌫ — стереть, ОК — применить.';
@@ -8042,7 +8598,7 @@ function xrDraw(){
   }
   // строка состояния
   xrRR(c, 24, 726, XR_PW - 48, 86, 20); c.fillStyle = '#0d1522'; c.fill();
-  const tip = XR.hoverBtn && XR_TIPS[XR.hoverBtn], fresh = !tip && performance.now() - XR.noteT < 6000, txt = tip || (fresh ? XR.note : xrHint());
+  const tip = XR.hoverBtn && xrTipFor(XR.hoverBtn), fresh = !tip && performance.now() - XR.noteT < 6000, txt = tip || (fresh ? XR.note : xrHint());
   c.fillStyle = fresh ? '#ffd27a' : tip ? '#9ec5ff' : XRC.mut; c.font = '500 24px system-ui, "Segoe UI", Roboto, sans-serif';
   xrWrap(c, txt, XR_PW - 100).slice(0, 2).forEach((ln, i) => c.fillText(ln, 44, 764 + i * 30));
   u.tex.needsUpdate = true;
