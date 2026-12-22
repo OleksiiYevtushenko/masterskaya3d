@@ -633,6 +633,7 @@ const TOOLS = [
     'sep',
     {label:'Скрыть выбранное', icon:ICON.eyeOff, key:'Ctrl+H', action:() => hideSelected()},
     {label:'Показать все скрытые', icon:ICON.eye, key:'Ctrl+Shift+H', action:() => showAll()},
+    {label:'Показать скрытые по выбору…', icon:ICON.eye, action:() => showPick()},
     'sep',
     {label:'Удалить', icon:ICON.trash, key:'Del', action:() => deleteSelected()}]},
   {name:'Массив', icon:'pattern', items:[
@@ -676,6 +677,7 @@ const TOOLS = [
     {label:'Проверить толщину стенок…', action:() => bldWallsDialog()},
     {label:'Починка сетки (дыры, самопересечения)…', action:() => fixDialog()},
     {label:'Отверстия узором (круг, ряд, сетка)…', action:() => holesDialog()},
+    {label:'Очистка фигуры (артефакты)…', action:() => dcmDialog()},
     {label:'Моя библиотека деталей…', action:() => libDialog()},
     {label:'Сохранить выбранное в библиотеку…', action:() => libSave()},
     {label:'Чертёж: виды и размеры…', action:() => drwDialog()},
@@ -782,6 +784,7 @@ const plateGroup = new THREE.Group();
 const gridGroup = new THREE.Group();
 scene.add(plateGroup);
 let plateSize = 200, gridStep = 10;
+const ORG = { x:0, y:0, edit:false };   // начало координат для подписей и координат на столе (сами фигуры не двигаются)
 try {
   plateSize = +localStorage.getItem('m3d.plate') || 200;
   gridStep = +localStorage.getItem('m3d.step') || 10;
@@ -807,17 +810,18 @@ function buildPlate(){
   const minor = [], major = [];
   const n = Math.floor(h / gridStep + 1e-6);
   const majorEvery = gridStep === 1 ? 10 : (gridStep === 5 ? 5 : 5);
-  for (let k = -n; k <= n; k++) {
-    const v = k * gridStep;
-    if (Math.abs(Math.abs(v) - h) < 1e-6) continue;
-    const arr = (k % majorEvery === 0) ? major : minor;
-    arr.push(v,-h,z, v,h,z,  -h,v,z, h,v,z);
-  }
+  const kr = o => [Math.ceil((-h - o) / gridStep - 1e-6), Math.floor((h - o) / gridStep + 1e-6)];
+  { const [a0, a1] = kr(ORG.x);
+    for (let k = a0; k <= a1; k++) { const v = ORG.x + k * gridStep; if (Math.abs(Math.abs(v) - h) < 1e-6) continue; ((k % majorEvery === 0) ? major : minor).push(v,-h,z, v,h,z); } }
+  { const [a0, a1] = kr(ORG.y);
+    for (let k = a0; k <= a1; k++) { const v = ORG.y + k * gridStep; if (Math.abs(Math.abs(v) - h) < 1e-6) continue; ((k % majorEvery === 0) ? major : minor).push(-h,v,z, h,v,z); } }
   gridGroup.add(lines(minor, 0x8fa7bf, 0.55));
   gridGroup.add(lines(major, 0x5f7d9c, 0.9));
   // числа вдоль краёв стола (как в 123D): координаты в мм от начала координат
   const lab = Math.min(9, Math.max(5, s * 0.04));
-  const numTex = txt => {
+  const texCache = {};
+  const numTex = txt => texCache[txt] || (texCache[txt] = numTex0(txt));
+  const numTex0 = txt => {
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
     const x = c.getContext('2d'); x.font = '600 34px "Segoe UI",Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillStyle = '#3d5f82'; x.fillText(txt, 64, 34);
@@ -829,21 +833,23 @@ function buildPlate(){
     m.position.set(px, py, 0.05); m.renderOrder = 1; return m;
   };
   const labStep = s <= 120 ? 10 : 25;
-  for (let v = -Math.floor(h / labStep) * labStep; v <= h + 1e-6; v += labStep) {
-    gridGroup.add(numMesh(String(Math.round(v)), v, -h - lab * 0.8));
-    if (Math.abs(v) > 1e-6) gridGroup.add(numMesh(String(Math.round(v)), -h - lab * 1.3, v));
-  }
+  { const lr = o => [Math.ceil((-h - o) / labStep - 1e-6), Math.floor((h - o) / labStep + 1e-6)];
+    const [x0, x1] = lr(ORG.x), [y0, y1] = lr(ORG.y);
+    for (let k = x0; k <= x1; k++) { const t = String(k * labStep), x = ORG.x + k * labStep;
+      gridGroup.add(numMesh(t, x, -h - lab * 0.8)); gridGroup.add(numMesh(t, x, h + lab * 0.8)); }      // X снизу и сверху
+    for (let k = y0; k <= y1; k++) { const t = String(k * labStep), y = ORG.y + k * labStep;
+      gridGroup.add(numMesh(t, -h - lab * 1.3, y)); gridGroup.add(numMesh(t, h + lab * 1.3, y)); } }    // Y слева и справа
   plateGroup.add(gridGroup);
   // значок начала координат (точка привязки)
   const ring = new THREE.Mesh(new THREE.RingGeometry(lab * 0.28, lab * 0.42, 32),
-    new THREE.MeshBasicMaterial({ color:0x3d7fc4, transparent:true, opacity:0.9, depthWrite:false, side:THREE.DoubleSide }));
-  ring.position.z = 0.06; ring.renderOrder = 2; plateGroup.add(ring);
+    new THREE.MeshBasicMaterial({ color:ORG.edit ? 0xf08a1c : 0x3d7fc4, transparent:true, opacity:0.95, depthWrite:false, side:THREE.DoubleSide }));
+  ring.position.set(ORG.x, ORG.y, 0.06); ring.renderOrder = 2; plateGroup.add(ring);
 
   plateGroup.add(lines([-h,-h,z, h,-h,z,  h,-h,z, h,h,z,  h,h,z, -h,h,z,  -h,h,z, -h,-h,z], 0x2f4d6c));
   const a = Math.min(30, s*0.15);
-  plateGroup.add(lines([0,0,z*2, a,0,z*2], 0xe0483e));
-  plateGroup.add(lines([0,0,z*2, 0,a,z*2], 0x2fa84f));
-  plateGroup.add(lines([0,0,0, 0,0,a], 0x2f6fe0));
+  plateGroup.add(lines([ORG.x,ORG.y,z*2, ORG.x+a,ORG.y,z*2], 0xe0483e));
+  plateGroup.add(lines([ORG.x,ORG.y,z*2, ORG.x,ORG.y+a,z*2], 0x2fa84f));
+  plateGroup.add(lines([ORG.x,ORG.y,0, ORG.x,ORG.y,a], 0x2f6fe0));
 
   gridGroup.visible = gridOn;
   document.getElementById('plateSel').value = String(plateSize);
@@ -1033,7 +1039,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   ray.setFromCamera({ x:((e.clientX-r.left)/r.width)*2-1, y:-((e.clientY-r.top)/r.height)*2+1 }, camera);
   const p = new THREE.Vector3();
   if (ray.ray.intersectPlane(groundPlane, p) && Math.abs(p.x) < 5000 && Math.abs(p.y) < 5000)
-    coordsEl.innerHTML = `X: <b>${p.x.toFixed(1)}</b>&nbsp;&nbsp;Y: <b>${p.y.toFixed(1)}</b> мм`;
+    coordsEl.innerHTML = `X: <b>${(p.x - ORG.x).toFixed(1)}</b>&nbsp;&nbsp;Y: <b>${(p.y - ORG.y).toFixed(1)}</b> мм`;
   else coordsEl.innerHTML = 'X: —&nbsp;&nbsp;Y: —';
 });
 renderer.domElement.addEventListener('pointerleave', () => coordsEl.innerHTML = 'X: —&nbsp;&nbsp;Y: —');
@@ -1268,65 +1274,78 @@ const CSG = (() => {
   // линии рёбер для тела после булевой операции: показываем только настоящие острые рёбра
   // (обычный EdgesGeometry рисовал бы лишние линии внутри плоских граней)
   function edges(pos, thresholdDeg = 30){
-    const cosT = Math.cos(thresholdDeg * Math.PI / 180), q = v => Math.round(v * 1e4);
-    const key = i => `${q(pos[i])},${q(pos[i+1])},${q(pos[i+2])}`;
-    const fn = [], map = new Map(), out = [];
-    for (let i = 0, t = 0; i < pos.length; i += 9, t++) {
-      const ax = pos[i], ay = pos[i+1], az = pos[i+2];
+    // 1) склеиваем вершины, которые почти совпадают (после булевых операций и скруглений они могут отличаться на тысячные доли мм)
+    const cosT = Math.cos(thresholdDeg * Math.PI / 180), EPS = 1e-4, nC = pos.length / 9 * 3, ids = new Int32Array(nC), cells = new Map(), V = [];
+    const hk = (a, b, c) => ((a * 73856093) ^ (b * 19349663) ^ (c * 83492791)) | 0;
+    const find = (x, y, z, cx, cy, cz) => { const l = cells.get(hk(cx, cy, cz)); if (l) for (const j of l) { const dx = V[j*3]-x, dy = V[j*3+1]-y, dz = V[j*3+2]-z; if (dx*dx + dy*dy + dz*dz <= EPS * EPS) return j; } return -1; };
+    for (let i = 0; i < nC; i++) {
+      const x = pos[i*3], y = pos[i*3+1], z = pos[i*3+2], cx = Math.floor(x / EPS), cy = Math.floor(y / EPS), cz = Math.floor(z / EPS);
+      let id = find(x, y, z, cx, cy, cz);
+      if (id < 0) for (let a = -1; a <= 1 && id < 0; a++) for (let b = -1; b <= 1 && id < 0; b++) for (let c = -1; c <= 1 && id < 0; c++) if (a || b || c) id = find(x, y, z, cx + a, cy + b, cz + c);
+      if (id < 0) { id = V.length / 3; V.push(x, y, z); const k = hk(cx, cy, cz); (cells.get(k) || cells.set(k, []).get(k)).push(id); }
+      ids[i] = id;
+    }
+    // 2) нормали граней (у вырожденных треугольников нормали нет — они не рисуют линий)
+    const nT = nC / 3, fn = new Array(nT), thin = new Uint8Array(nT);
+    for (let t = 0; t < nT; t++) {
+      const i = t * 9, ax = pos[i], ay = pos[i+1], az = pos[i+2];
       const ux = pos[i+3]-ax, uy = pos[i+4]-ay, uz = pos[i+5]-az, vx = pos[i+6]-ax, vy = pos[i+7]-ay, vz = pos[i+8]-az;
-      const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx, l = Math.hypot(nx, ny, nz) || 1;
-      fn.push({ x:nx/l, y:ny/l, z:nz/l });
-      for (let k = 0; k < 3; k++) {
-        const a = i + k*3, b = i + ((k+1)%3)*3, ka = key(a), kb = key(b);
-        if (ka === kb) continue;
-        const ek = ka < kb ? ka + '|' + kb : kb + '|' + ka;
-        let e = map.get(ek); if (!e) map.set(ek, e = { a, b, tris:[] });
-        e.tris.push(t);
+      const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx, l = Math.hypot(nx, ny, nz);
+      const lm = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(vx-ux, vy-uy, vz-uz));
+      fn[t] = l < 1e-12 ? null : { x:nx/l, y:ny/l, z:nz/l };
+      thin[t] = !fn[t] || l / lm < 0.05;          // «иголка»: тоньше 0,05 мм, направление нормали случайное
+    }
+    // 3) рёбра; «висячие» (без пары) делим по вершинам, лежащим на них (T-стыки), и сопоставляем заново
+    const build = list => { const m = new Map(); for (const [t, a, b] of list) { if (a === b) continue; const k = a < b ? a + '_' + b : b + '_' + a; let e = m.get(k); if (!e) m.set(k, e = { a, b, tris:[] }); e.tris.push(t); } return m; };
+    let list = [];
+    for (let t = 0; t < nT; t++) for (let k = 0; k < 3; k++) list.push([t, ids[t*3+k], ids[t*3+(k+1)%3]]);
+    let map = build(list);
+    const loose = [...map.values()].filter(e => e.tris.length === 1);
+    if (loose.length) {
+      let sum = 0; for (const e of loose) sum += Math.hypot(V[e.a*3]-V[e.b*3], V[e.a*3+1]-V[e.b*3+1], V[e.a*3+2]-V[e.b*3+2]);
+      const cs = Math.max(EPS * 20, sum / loose.length / 2), grid = new Map(), gk = (a, b, c) => hk(a, b, c);
+      for (let v = 0; v < V.length / 3; v++) { const k = gk(Math.floor(V[v*3]/cs), Math.floor(V[v*3+1]/cs), Math.floor(V[v*3+2]/cs)); (grid.get(k) || grid.set(k, []).get(k)).push(v); }
+      const split = new Map();
+      for (const e of loose) {
+        const ax = V[e.a*3], ay = V[e.a*3+1], az = V[e.a*3+2], dx = V[e.b*3]-ax, dy = V[e.b*3+1]-ay, dz = V[e.b*3+2]-az, len = Math.hypot(dx, dy, dz); if (len < EPS * 2) continue;
+        const ux = dx/len, uy = dy/len, uz = dz/len, cand = new Set(), steps = Math.ceil(len / cs) + 1;
+        for (let s = 0; s <= steps; s++) { const p = Math.min(len, s * cs), cx = Math.floor((ax + ux*p)/cs), cy = Math.floor((ay + uy*p)/cs), cz = Math.floor((az + uz*p)/cs);
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const l = grid.get(gk(cx + a, cy + b, cz + c)); if (l) for (const v of l) cand.add(v); } }
+        const on = [];
+        for (const v of cand) { if (v === e.a || v === e.b) continue; const wx = V[v*3]-ax, wy = V[v*3+1]-ay, wz = V[v*3+2]-az, t = wx*ux + wy*uy + wz*uz; if (t <= EPS || t >= len - EPS) continue; if (Math.hypot(wx - ux*t, wy - uy*t, wz - uz*t) <= EPS * 2) on.push([t, v]); }
+        if (on.length) { on.sort((p, q) => p[0] - q[0]); split.set(e, [e.a, ...on.map(p => p[1]), e.b]); }
+      }
+      if (split.size) {
+        const l2 = [];
+        for (const [t, a, b] of list) { const k = a < b ? a + '_' + b : b + '_' + a, e = map.get(k); const ch = e && split.get(e);
+          if (!ch) { l2.push([t, a, b]); continue; }
+          const seq = ch[0] === a ? ch : [...ch].reverse(); for (let i = 0; i + 1 < seq.length; i++) l2.push([t, seq[i], seq[i+1]]); }
+        map = build(l2);
       }
     }
-    const loose = [];
+    // 4) «иголки» не должны рисовать линии: каждой даём нормаль соседней обычной грани (через самое длинное общее ребро)
+    const len2 = e => (V[e.a*3]-V[e.b*3])**2 + (V[e.a*3+1]-V[e.b*3+1])**2 + (V[e.a*3+2]-V[e.b*3+2])**2;
+    const adj = new Map();
+    for (const e of map.values()) { const L = len2(e); for (const t of e.tris) if (thin[t]) for (const u of e.tris) if (u !== t) (adj.get(t) || adj.set(t, []).get(t)).push([L, u]); }
+    // очередь «от самых длинных рёбер»: нормаль расходится от обычных граней по цепочкам иголок
+    const H = [], push = it => { H.push(it); for (let i = H.length - 1; i > 0;) { const p = (i - 1) >> 1; if (H[p][0] >= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
+    const pop = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; for (let i = 0;;) { let m = i; const l = 2*i+1, r = l+1; if (l < H.length && H[l][0] > H[m][0]) m = l; if (r < H.length && H[r][0] > H[m][0]) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; };
+    for (const [t, l] of adj) for (const [L, u] of l) if (!thin[u]) push([L, t, u]);
+    while (H.length) {
+      const [, t, u] = pop(); if (!thin[t]) continue;
+      fn[t] = fn[u]; thin[t] = 0;
+      for (const [L, v] of adj.get(t)) if (thin[v]) push([L, v, t]);
+    }
+    const out = [];
     for (const e of map.values()) {
-      if (e.tris.length === 2) { if (dot(fn[e.tris[0]], fn[e.tris[1]]) < cosT) out.push(e.a, e.b); }
-      else if (e.tris.length === 1) loose.push(e);
-      else out.push(e.a, e.b);
-    }
-    // «висячие» рёбра (стыки разной длины): ищем соседнюю грань на той же прямой
-    const P = i => ({ x:pos[i], y:pos[i+1], z:pos[i+2] });
-    // группируем висячие рёбра по прямой, на которой они лежат (направление + ближайшая к началу координат точка)
-    const lines = new Map();
-    for (const e of loose) {
-      const A = P(e.a), B = P(e.b);
-      let d = { x:B.x-A.x, y:B.y-A.y, z:B.z-A.z };
-      const l = Math.hypot(d.x, d.y, d.z); d = { x:d.x/l, y:d.y/l, z:d.z/l };
-      const s = (Math.abs(d.x) > 1e-6 ? d.x : Math.abs(d.y) > 1e-6 ? d.y : d.z) < 0 ? -1 : 1;
-      d = { x:d.x*s, y:d.y*s, z:d.z*s };
-      const t = dot(A, d), c = { x:A.x - d.x*t, y:A.y - d.y*t, z:A.z - d.z*t };
-      e.line = [d.x, d.y, d.z].map(v => Math.round(v * 500)).join(',') + '|' + [c.x, c.y, c.z].map(v => Math.round(v * 50)).join(',');
-      let g = lines.get(e.line); if (!g) lines.set(e.line, g = []);
-      g.push(e);
-    }
-    for (const e of loose) {
-      const A = P(e.a), B = P(e.b), d = { x:B.x-A.x, y:B.y-A.y, z:B.z-A.z }, len = Math.hypot(d.x, d.y, d.z);
-      d.x /= len; d.y /= len; d.z /= len;
-      let show = true;
-      for (const f of lines.get(e.line)) {
-        if (f === e || f.tris[0] === e.tris[0]) continue;
-        const ts = [];
-        let ok = true;
-        for (const pi of [f.a, f.b]) {
-          const p = P(pi), w = { x:p.x-A.x, y:p.y-A.y, z:p.z-A.z }, t = dot(w, d);
-          const dist = Math.hypot(w.x - d.x*t, w.y - d.y*t, w.z - d.z*t);
-          if (dist > 1e-3) { ok = false; break; }
-          ts.push(t);
-        }
-        if (!ok || Math.min(len, Math.max(...ts)) - Math.max(0, Math.min(...ts)) < 1e-3) continue;
-        show = dot(fn[e.tris[0]], fn[f.tris[0]]) < cosT;
-        if (!show) break;
-      }
-      if (show) out.push(e.a, e.b);
+      if (e.tris.length === 1) { if (fn[e.tris[0]]) out.push(e.a, e.b); continue; }   // настоящий открытый край
+      // обычное ребро или стык нескольких граней: линия только если грани действительно под углом
+      let sharp = false;
+      for (let i = 0; i < e.tris.length && !sharp; i++) for (let j = i + 1; j < e.tris.length; j++) { const p = fn[e.tris[i]], q = fn[e.tris[j]]; if (p && q && Math.abs(dot(p, q)) < cosT) { sharp = true; break; } if (e.tris.length === 2 && p && q && dot(p, q) < cosT) { sharp = true; break; } }
+      if (sharp) out.push(e.a, e.b);
     }
     const seg = new Float32Array(out.length * 3);
-    out.forEach((pi, k) => { seg[k*3] = pos[pi]; seg[k*3+1] = pos[pi+1]; seg[k*3+2] = pos[pi+2]; });
+    out.forEach((v, k) => { seg[k*3] = V[v*3]; seg[k*3+1] = V[v*3+1]; seg[k*3+2] = V[v*3+2]; });
     return seg;
   }
   function toTris(polys){
@@ -2401,6 +2420,7 @@ async function newProject(){
   cancelModes(); setSelection([]); hovered = null;
   for (const m of [...objects.children]) { objects.remove(m); disposeTree(m); }
   counters = {}; notesClear();
+  if (ORG.x || ORG.y) { ORG.x = ORG.y = 0; buildPlate(); }
   projectName = 'Без названия'; docEl.value = projectName;
   commit(); savedSeq = changeSeq; updateTitle();
   updateInfo(); goHome(); toast('Новый проект создан. Ctrl+Z — вернуть');
@@ -2650,7 +2670,8 @@ function copySel(){
 }
 function paste(){
   if (!clipboard) return toast('Буфер пуст — сначала скопируйте объект (Ctrl+C)');
-  pasteCount++; addCopies(clipboard, clipStep * pasteCount);
+  pasteCount++; addCopies(clipboard, 0);          // как в 123D Design: вставка ровно на то же место
+  toast(clipboard.length === 1 ? 'Вставлено на то же место. Копия выбрана: потяните её в сторону' : `Вставлено: ${clipboard.length}, на то же место. Копии выбраны: потяните их в сторону`);
 }
 
 function mirror(axis){
@@ -3389,7 +3410,7 @@ function projectData(){
     const g = GEO_STORE.get(id).geo;
     geos[id] = { p: STLIO.toB64(g.attributes.position.array), n: STLIO.toB64(g.attributes.normal.array) };
   }
-  return { app:'masterskaya3d', v:1, name:projectName, plate:plateSize, step:gridStep, counters, geos, items, notes:notesExport(), saved:new Date().toISOString() };
+  return { app:'masterskaya3d', v:1, name:projectName, plate:plateSize, step:gridStep, origin:[ORG.x, ORG.y], counters, geos, items, notes:notesExport(), saved:new Date().toISOString() };
 }
 function loadProjectData(d){
   if (!d || d.app !== 'masterskaya3d' || !Array.isArray(d.items)) throw new Error('Это не файл проекта Мастерской 3D');
@@ -3410,6 +3431,7 @@ function loadProjectData(d){
   try { notesLoad(d.notes); } catch (_) {}
   if (d.plate) plateSize = d.plate;
   if (d.step) gridStep = d.step;
+  ORG.x = +(d.origin && d.origin[0]) || 0; ORG.y = +(d.origin && d.origin[1]) || 0;
   buildPlate(); applySnap();
   projectName = d.name || 'Без названия'; docEl.value = projectName;
   hist.stack = []; hist.idx = -1; commit();
@@ -3574,11 +3596,28 @@ function showAll(){
   setHidden(h, false); setSelection(h);
   toast(`Показано: ${h.length}`);
 }
+// выбор, какие скрытые фигуры показать (глаз на панели справа)
+function showPick(){
+  const hid = objects.children.filter(o => !o.visible);
+  if (!hid.length) return toast('Скрытых объектов нет');
+  if (hid.length === 1) return showAll();
+  const rows = hid.map((o, i) => `<label style="display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer" class="shprow">
+      <input type="checkbox" data-sp="${i}" checked><span style="display:inline-flex;width:20px">${svg(PICON[o.userData.type] || ICON.group)}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.name)}</span></label>`).join('');
+  const picked = () => [...modalEl.querySelectorAll('[data-sp]')].filter(c => c.checked).map(c => hid[+c.dataset.sp]);
+  showModal({ title:`Скрытые объекты (${hid.length})`,
+    body:`<div class="hint" style="margin-bottom:6px">Отметьте, какие показать на столе.</div>
+      <div style="max-height:46vh;overflow:auto;border:1px solid #0002;border-radius:8px;padding:4px">${rows}</div>
+      <div style="margin-top:8px;display:flex;gap:8px"><button class="mbtn" id="spAll">Отметить все</button><button class="mbtn" id="spNone">Снять все</button></div>`,
+    buttons:[{ label:'Закрыть', action:closeModal },
+      { label:'Показать все', action:() => { closeModal(); showAll(); } },
+      { label:'Показать отмеченные', primary:true, action:() => { const p = picked(); if (!p.length) return toast('Ничего не отмечено'); closeModal(); setHidden(p, false); setSelection(p); toast(`Показано: ${p.length}`); } }],
+    onOpen:() => { const set = v => modalEl.querySelectorAll('[data-sp]').forEach(c => c.checked = v); modalEl.querySelector('#spAll').onclick = () => set(true); modalEl.querySelector('#spNone').onclick = () => set(false); } });
+}
 function updateHiddenBtn(){
   const n = objects.children.filter(o => !o.visible).length, b = document.getElementById('showAllBtn');
   b.classList.toggle('has', n > 0);
   b.dataset.count = n || '';
-  b.dataset.tip = n ? `Показать скрытые объекты (${n}) — Ctrl+Shift+H` : 'Скрытых объектов нет';
+  b.dataset.tip = n ? `Скрытые объекты (${n}): выбрать, какие показать. Все сразу — Ctrl+Shift+H` : 'Скрытых объектов нет';
 }
 
 /* ---------- список объектов ---------- */
@@ -4227,7 +4266,7 @@ const HELP = [
             ['Левая кнопка', 'Выбрать объект; рамкой — несколько'], ['Shift + щелчок', 'Добавить к выделению или убрать']]],
   ['Вид', [['F', 'Показать всё'], ['H', 'Вид «Домой»'], ['P', 'Перспектива / ортогональная'], ['G', 'Сетка']]],
   ['Объекты', [['M · R · S', 'Переместить · повернуть · масштаб'], ['D', 'Положить на стол'], ['Del', 'Удалить'],
-               ['Ctrl+D', 'Дублировать'], ['Ctrl+C · Ctrl+V', 'Копировать · вставить'], ['Ctrl+G · Ctrl+Shift+G', 'Сгруппировать · разгруппировать'],
+               ['Ctrl+D', 'Дублировать'], ['Ctrl+C · Ctrl+V', 'Копировать · вставить на то же место'], ['Ctrl+G · Ctrl+Shift+G', 'Сгруппировать · разгруппировать'],
                ['Ctrl+A', 'Выделить всё'], ['Ctrl+H · Ctrl+Shift+H', 'Скрыть выбранное · показать все'], ['Alt (удерживать)', 'Без привязки к сетке']]],
   ['Грани и рёбра', [['Щелчок по выбранной фигуре', 'Выбрать грань, ребро или вершину'], ['Ctrl + щелчок', 'Добавить ещё грань / ребро'],
                      ['Меню внизу', 'Вытянуть, Сдвинуть, Оболочка, Скругление, Фаска'], ['Enter или щелчок мимо', 'Применить'], ['Esc', 'Отменить / снять выделение']]],
@@ -4242,7 +4281,7 @@ function showHelp(){
 }
 document.getElementById('helpBtn').onclick = showHelp;
 document.getElementById('listBtn').onclick = toggleList;
-document.getElementById('showAllBtn').onclick = showAll;
+document.getElementById('showAllBtn').onclick = showPick;
 
 document.getElementById('dimsBtn').onclick = toggleDims;
 step8Ready = true;
@@ -4252,16 +4291,16 @@ renderObjList();
    Первый щелчок выбирает фигуру, второй щелчок по ней — грань, ребро или вершину (Ctrl — добавить).
    Внизу появляется меню операций, значение задаётся в окошке у стрелки, Enter или щелчок мимо — применить. */
 const FACE_TOOLS = {
-  press:   { name:'Вытянуть', icon:'<path d="M5 14h14v6H5zM12 3v9M8 7l4-4 4 4"/>', kinds:['face'], one:true, def:5,
-             hint:'Тяните стрелку или введите расстояние. Плюс — наружу, минус — внутрь' },
+  press:   { name:'Вытянуть', icon:'<path d="M5 14h14v6H5zM12 3v9M8 7l4-4 4 4"/>', kinds:['face'], one:true, def:0,
+             hint:'Потяните стрелку мышью: грань вытянется за ней. Или введите расстояние. Плюс — наружу, минус — внутрь' },
   tweak:   { name:'Сдвинуть', icon:'<path d="M4 18l6-12 10 4-8 10zM14 4l6 2"/>', kinds:['face', 'edge', 'vertex'],
              hint:'Тяните манипулятор. «Поворот» — наклонить грань или ребро' },
   shell:   { name:'Оболочка', icon:'<path d="M4 8l8-4 8 4v9l-8 4-8-4zM8 10l4-2 4 2v5l-4 2-4-2z"/>', kinds:['face'], def:2, allowNone:true,
              hint:'Щёлкните грани, которые станут открытыми (можно ни одной)' },
-  fillet:  { name:'Скругление', icon:'<path d="M4 20V10a6 6 0 016-6h10"/>', kinds:['edge'], def:2, chain:true,
-             hint:'Щёлкайте рёбра — каждое добавится или уберётся' },
-  chamfer: { name:'Фаска', icon:'<path d="M4 20v-9l7-7h9"/>', kinds:['edge'], def:1, chain:true,
-             hint:'Щёлкайте рёбра — каждое добавится или уберётся' }
+  fillet:  { name:'Скругление', icon:'<path d="M4 20V10a6 6 0 016-6h10"/>', kinds:['edge'], def:0, chain:true,
+             hint:'Щёлкайте рёбра, затем потяните стрелку мышью: радиус растёт вместе с ней. Или введите радиус' },
+  chamfer: { name:'Фаска', icon:'<path d="M4 20v-9l7-7h9"/>', kinds:['edge'], def:0, chain:true,
+             hint:'Щёлкайте рёбра, затем потяните стрелку мышью: фаска растёт вместе с ней. Или введите размер' }
 };
 const ALL_KINDS = ['face', 'edge', 'vertex'];
 const fxGroup = new THREE.Group(); scene.add(fxGroup);
@@ -7384,7 +7423,8 @@ const UI_TIPS = {
   'Копировать':'Скопировать выбранное в буфер (Ctrl+C)',
   'Вставить':'Вставить из буфера (Ctrl+V)',
   'Скрыть выбранное':'Убрать со стола, не удаляя',
-  'Показать все скрытые':'Вернуть скрытые фигуры',
+  'Показать все скрытые':'Вернуть все скрытые фигуры сразу',
+  'Показать скрытые по выбору':'Список скрытых фигур с галочками: показать только нужные',
   'Удалить':'Удалить выбранное (Delete)',
   'Прямоугольный массив':'Копии рядами и столбцами с заданным шагом',
   'Круговой массив':'Копии по кругу вокруг оси',
@@ -7412,6 +7452,7 @@ const UI_TIPS = {
   'Проверить толщину стенок':'Найти слишком тонкие места, которые не напечатаются',
   'Починка сетки (дыры, самопересечения)':'Закрыть дыры и исправить ошибки в импортированных моделях',
   'Отверстия узором (круг, ряд, сетка)':'Вырезать несколько отверстий по кругу, в ряд или сеткой',
+  'Очистка фигуры (артефакты)':'Убрать лишние линии, тонкие иголки и щели после вытягиваний, скруглений и вырезов',
   'Моя библиотека деталей':'Сохранённые вами детали: вставить в проект, переименовать, выгрузить',
   'Сохранить выбранное в библиотеку':'Запомнить выбранные фигуры, чтобы вставлять их в других проектах',
   'Чертёж: виды и размеры':'Лист с видами спереди, сверху и сбоку, размерами и рамкой, для печати или PDF',
@@ -7469,6 +7510,10 @@ const UI_TIPS = {
   'Вид':'Камера и показ',
   'Домой':'Вернуть камеру в исходное положение',
   'Показать всё':'Вписать все фигуры в кадр',
+  'Двигать начало координат':'Галочка: пока включена, кольцо в центре можно перетащить мышью',
+  'Начало координат: в центр стола':'Вернуть «ноль» подписей и координат в центр стола. Кольцо на столе можно тянуть мышью',
+  'Начало координат: в центр выбранной фигуры':'Сделать центр выбранной фигуры нулём для подписей сетки и координат',
+  'Начало координат: в угол выбранной фигуры':'Ноль в углу фигуры (минимальные X и Y): удобно для отсчёта размеров',
   'Красивый кадр (PNG)':'Сохранить картинку модели в высоком качестве',
   'Оборот 360°: видео или GIF':'Запись вращения модели',
   'Проверка печати: подсветить проблемы':'Подсветить тонкие стенки, нависания и дыры',
@@ -7513,7 +7558,203 @@ function uiTipApply(root){
   new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) uiTipApply(n); }).observe(document.body, { childList:true, subtree:true });
 }
 
+
+/* ======================= Начало координат (перетаскиваемая точка) ======================= */
+// Двигается только «ноль» подписей сетки и координат у курсора. Фигуры и STL не меняются.
+function orgSet(x, y, msg){
+  ORG.x = Math.round(x * 100) / 100; ORG.y = Math.round(y * 100) / 100; buildPlate(); applySnap();
+  if (msg) toast(msg + (ORG.x || ORG.y ? ` (X ${r2(ORG.x)}, Y ${r2(ORG.y)} мм от центра стола)` : ''));
+}
+function orgSelected(mode){
+  if (!selection.length) return toast('Сначала выберите фигуру');
+  const b = selBox(selection);
+  if (mode === 'c') orgSet((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, 'Начало координат — в центре фигуры');
+  else orgSet(b.min.x, b.min.y, 'Начало координат — в углу фигуры');
+}
+{
+  const el = renderer.domElement; let drag = null;
+  const ground = e => { const r = el.getBoundingClientRect(); ray.setFromCamera({ x:((e.clientX - r.left) / r.width) * 2 - 1, y:-((e.clientY - r.top) / r.height) * 2 + 1 }, camera); const p = new THREE.Vector3(); return ray.ray.intersectPlane(groundPlane, p) ? p : null; };
+  const near = e => {
+    if (!ORG.edit || anyMode() || renderer.xr.isPresenting) return false;
+    const r = el.getBoundingClientRect(), v = new THREE.Vector3(ORG.x, ORG.y, 0).project(camera);
+    if (v.z > 1) return false;
+    const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) > 13) return false;
+    // если под курсором фигура, то выбирается фигура, а не точка
+    const g = ground(e), hit = ray.intersectObjects(objects.children.filter(o => o.visible), true);
+    return !(hit.length && g && hit[0].distance < ray.ray.origin.distanceTo(g) - 0.5);
+  };
+  vp.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target !== el || !near(e)) return;
+    e.stopPropagation(); e.preventDefault(); drag = { id:e.pointerId }; controls.enabled = false; el.style.cursor = 'grabbing';
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (drag) {
+      const p = ground(e); if (!p) return; const h = plateSize / 2;
+      let x = Math.max(-h, Math.min(h, p.x)), y = Math.max(-h, Math.min(h, p.y));
+      if (!e.altKey) { x = Math.round(x / gridStep) * gridStep; y = Math.round(y / gridStep) * gridStep; }
+      if (x !== ORG.x || y !== ORG.y) { ORG.x = x; ORG.y = y; buildPlate(); }
+    } else if (e.target === el) {
+      const c = near(e) ? 'grab' : ''; if (el.style.cursor !== c && (c || el.style.cursor === 'grab')) el.style.cursor = c;
+    }
+  });
+  // галочка в углу окна: пока выключена, кольцо не хватается и не мешает выбирать фигуры
+  const box = document.createElement('label');
+  box.style.cssText = 'position:absolute;right:12px;bottom:12px;z-index:5;display:flex;gap:6px;align-items:center;padding:5px 10px;border-radius:8px;background:#2a2f37f2;color:#e8ecf1;font:13px "Segoe UI",Arial,sans-serif;cursor:pointer;user-select:none;box-shadow:0 1px 4px #0003';
+  box.title = 'Включите, чтобы схватить кольцо начала координат на столе и перетащить его мышью. Выключите, чтобы оно не мешало выбирать фигуры';
+  box.innerHTML = '<input type="checkbox" style="margin:0;cursor:pointer"><span>Двигать начало координат</span>';
+  const cb = box.querySelector('input');
+  window.orgEditSet = (v, quiet) => { ORG.edit = !!v; cb.checked = ORG.edit; try { localStorage.setItem('m3d.orgEdit', ORG.edit ? '1' : '0'); } catch (_) {} buildPlate(); if (!quiet) toast(ORG.edit ? 'Кольцо стало оранжевым: потяните его мышью. Alt — без привязки к сетке' : 'Кольцо зафиксировано'); };
+  cb.onchange = () => window.orgEditSet(cb.checked);
+  vp.appendChild(box);
+  try { if (localStorage.getItem('m3d.orgEdit') === '1') { ORG.edit = true; cb.checked = true; buildPlate(); } } catch (_) {}
+  const end = () => { if (!drag) return; drag = null; controls.enabled = true; el.style.cursor = ''; if (ORG.x || ORG.y) toast(`Начало координат: X ${r2(ORG.x)}, Y ${r2(ORG.y)} мм от центра стола. Alt — без привязки к сетке`); else toast('Начало координат — в центре стола'); };
+  window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+}
+
+/* ======================= Очистка фигуры: упрощение сетки с допуском ======================= */
+// Схлопывает рёбра, пока ошибка (сумма квадратов расстояний до исходных плоскостей) не превысит допуск.
+// Плоские участки, лишние точки на прямых рёбрах и тонкие «иголки» исчезают, острые углы и кривизна дольше допуска остаются.
+// склейка точек ближе eps друг к другу (с проверкой соседних ячеек, чтобы не терять пары на границе ячейки)
+function dcmWeld(P, eps){
+  const n = P.length / 3, cell = new Map(), V = [], idx = new Int32Array(n), e2 = eps * eps;
+  const ck = (a, b, c) => a + ',' + b + ',' + c;
+  for (let i = 0; i < n; i++) {
+    const x = P[i*3], y = P[i*3+1], z = P[i*3+2], cx = Math.floor(x / eps), cy = Math.floor(y / eps), cz = Math.floor(z / eps);
+    let id = -1;
+    outer: for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const l = cell.get(ck(cx + a, cy + b, cz + c)); if (!l) continue;
+      for (const j of l) { const dx = V[j*3]-x, dy = V[j*3+1]-y, dz = V[j*3+2]-z; if (dx*dx + dy*dy + dz*dz <= e2) { id = j; break outer; } }
+    }
+    if (id < 0) { id = V.length / 3; V.push(x, y, z); const k = ck(cx, cy, cz); (cell.get(k) || cell.set(k, []).get(k)).push(id); }
+    idx[i] = id;
+  }
+  return { V:Float64Array.from(V), idx };
+}
+function dcmRun(P, tol){
+  const w = dcmWeld(P, Math.max(1e-4, Math.min(tol * 0.4, 0.05))), X = w.V, idx = w.idx, nF0 = idx.length / 3;
+  const nV = X.length / 3, fa = new Int32Array(nF0 * 3), alive = new Uint8Array(nF0);
+  let nF = 0;
+  for (let t = 0; t < nF0; t++) { const a = idx[t*3], b = idx[t*3+1], c = idx[t*3+2]; if (a === b || b === c || a === c) continue; fa.set([a, b, c], t * 3); alive[t] = 1; nF++; }
+  const planeOf = t => {
+    const a = fa[t*3]*3, b = fa[t*3+1]*3, c = fa[t*3+2]*3;
+    const ux = X[b]-X[a], uy = X[b+1]-X[a+1], uz = X[b+2]-X[a+2], vx = X[c]-X[a], vy = X[c+1]-X[a+1], vz = X[c+2]-X[a+2];
+    let nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx; const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-14) return null; nx /= l; ny /= l; nz /= l;
+    const Lm = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(X[c]-X[b], X[c+1]-X[b+1], X[c+2]-X[b+2]));
+    // у «иголок» (высота меньше допуска) направление нормали случайное: в расчёт ошибки они не идут
+    return [nx, ny, nz, -(nx*X[a] + ny*X[a+1] + nz*X[a+2]), l / 2, l / Lm < tol * 0.5 ? 0 : 1];
+  };
+  const Q = new Float64Array(nV * 10);
+  const addPlane = (v, p, k) => { const o = v * 10, [a, b, c, d] = p;
+    Q[o] += k*a*a; Q[o+1] += k*a*b; Q[o+2] += k*a*c; Q[o+3] += k*a*d; Q[o+4] += k*b*b; Q[o+5] += k*b*c; Q[o+6] += k*b*d; Q[o+7] += k*c*c; Q[o+8] += k*c*d; Q[o+9] += k*d*d; };
+  const vf = Array.from({ length:nV }, () => []);
+  for (let t = 0; t < nF0; t++) if (alive[t]) { const p = planeOf(t); for (let k = 0; k < 3; k++) { vf[fa[t*3+k]].push(t); if (p && p[5]) addPlane(fa[t*3+k], p, 1); } }
+  // открытые и неманифолдные рёбра: плоскости-«стенки», чтобы край не уползал
+  const em = new Map(), ek = (a, b) => a < b ? a * nV + b : b * nV + a;
+  for (let t = 0; t < nF0; t++) if (alive[t]) for (let k = 0; k < 3; k++) { const key = ek(fa[t*3+k], fa[t*3+(k+1)%3]); em.set(key, (em.get(key) || 0) + 1); }
+  for (let t = 0; t < nF0; t++) if (alive[t]) { const p = planeOf(t); if (!p || !p[5]) continue;
+    for (let k = 0; k < 3; k++) { const a = fa[t*3+k], b = fa[t*3+(k+1)%3]; if (em.get(ek(a, b)) === 2) continue;
+      const ex = X[b*3]-X[a*3], ey = X[b*3+1]-X[a*3+1], ez = X[b*3+2]-X[a*3+2], el = Math.hypot(ex, ey, ez) || 1;
+      let nx = p[1]*ez - p[2]*ey, ny = p[2]*ex - p[0]*ez, nz = p[0]*ey - p[1]*ex; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      const q = [nx, ny, nz, -(nx*X[a*3] + ny*X[a*3+1] + nz*X[a*3+2])]; addPlane(a, q, 50); addPlane(b, q, 50); } }
+  const err = (q, o, x, y, z) => q[o]*x*x + 2*q[o+1]*x*y + 2*q[o+2]*x*z + 2*q[o+3]*x + q[o+4]*y*y + 2*q[o+5]*y*z + 2*q[o+6]*y + q[o+7]*z*z + 2*q[o+8]*z + q[o+9];
+  const Qs = new Float64Array(10), vdead = new Uint8Array(nV), ver = new Int32Array(nV);
+  const nbrs = v => { const s = new Set(); for (const t of vf[v]) for (let k = 0; k < 3; k++) { const u = fa[t*3+k]; if (u !== v) s.add(u); } return s; };
+  const best = (u, v) => {
+    for (let i = 0; i < 10; i++) Qs[i] = Q[u*10+i] + Q[v*10+i];
+    const c = [[X[u*3], X[u*3+1], X[u*3+2]], [X[v*3], X[v*3+1], X[v*3+2]], [(X[u*3]+X[v*3])/2, (X[u*3+1]+X[v*3+1])/2, (X[u*3+2]+X[v*3+2])/2]];
+    let bi = 0, be = Infinity; for (let i = 0; i < 3; i++) { const e = err(Qs, 0, c[i][0], c[i][1], c[i][2]); if (e < be) { be = e; bi = i; } }
+    return { e:Math.max(0, be), p:c[bi] };
+  };
+  // куча (минимум по стоимости)
+  const H = []; const hp = i => (i - 1) >> 1;
+  const push = it => { H.push(it); let i = H.length - 1; while (i > 0 && H[hp(i)].e > H[i].e) { [H[hp(i)], H[i]] = [H[i], H[hp(i)]]; i = hp(i); } };
+  const pop = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; let i = 0; for (;;) { let m = i; const l = 2*i+1, r = l+1; if (l < H.length && H[l].e < H[m].e) m = l; if (r < H.length && H[r].e < H[m].e) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; };
+  const addEdge = (u, v) => { const b = best(u, v); push({ e:b.e, u, v, p:b.p, su:ver[u], sv:ver[v] }); };
+  const seen = new Set();
+  for (let t = 0; t < nF0; t++) if (alive[t]) for (let k = 0; k < 3; k++) { const a = fa[t*3+k], b = fa[t*3+(k+1)%3], key = ek(a, b); if (!seen.has(key)) { seen.add(key); addEdge(a, b); } }
+  const lim = tol * tol; let collapsed = 0;
+  const faceFlip = (t, v, p, other) => {   // после переноса v в p: не переворачивается ли треугольник и не вырождается ли
+    const o = [fa[t*3], fa[t*3+1], fa[t*3+2]].map(i => i === v ? null : i);
+    const P0 = i => i === null ? p : [X[i*3], X[i*3+1], X[i*3+2]], A = P0(o[0]), B = P0(o[1]), C = P0(o[2]);
+    const old = [fa[t*3], fa[t*3+1], fa[t*3+2]].map(i => [X[i*3], X[i*3+1], X[i*3+2]]);
+    const n1 = nrm(old[0], old[1], old[2]), n2 = nrm(A, B, C); if (!n2) return true; if (!n1) return false;
+    return n1[0]*n2[0] + n1[1]*n2[1] + n1[2]*n2[2] < 0.2;
+  };
+  function nrm(a, b, c){ const ux = b[0]-a[0], uy = b[1]-a[1], uz = b[2]-a[2], vx = c[0]-a[0], vy = c[1]-a[1], vz = c[2]-a[2]; let x = uy*vz-uz*vy, y = uz*vx-ux*vz, z = ux*vy-uy*vx; const l = Math.hypot(x, y, z); if (l < 1e-12) return null; return [x/l, y/l, z/l]; }
+  while (H.length) {
+    const it = pop(); if (it.e > lim) break;
+    const { u, v } = it; if (vdead[u] || vdead[v] || it.su !== ver[u] || it.sv !== ver[v]) continue;
+    const shared = vf[u].filter(t => alive[t] && vf[v].includes(t)); if (!shared.length) continue;
+    // условие связности: общие соседи — только вершины напротив ребра
+    const nu = nbrs(u), nv = nbrs(v); let common = 0; for (const x of nu) if (nv.has(x)) common++;
+    if (common !== shared.length || shared.length > 2) continue;
+    let ok = true;
+    for (const [a, b] of [[u, v], [v, u]]) { for (const t of vf[a]) { if (!alive[t] || shared.includes(t)) continue; if (faceFlip(t, a, it.p, b)) { ok = false; break; } } if (!ok) break; }
+    if (!ok) continue;
+    // схлопываем: u переезжает в p, v исчезает
+    X[u*3] = it.p[0]; X[u*3+1] = it.p[1]; X[u*3+2] = it.p[2];
+    for (const t of shared) { alive[t] = 0; nF--; }
+    for (const t of vf[v]) { if (!alive[t]) continue; for (let k = 0; k < 3; k++) if (fa[t*3+k] === v) fa[t*3+k] = u; vf[u].push(t); }
+    vf[u] = vf[u].filter(t => alive[t]); vdead[v] = 1; vf[v] = [];
+    for (let i = 0; i < 10; i++) Q[u*10+i] += Q[v*10+i];
+    ver[u]++; collapsed++;
+    for (const x of nbrs(u)) { ver[x]++; }
+    for (const x of nbrs(u)) addEdge(u, x);
+    for (const x of nbrs(u)) for (const y of nbrs(x)) if (y !== u && x < y) addEdge(x, y);
+  }
+  const out = [];
+  for (let t = 0; t < nF0; t++) if (alive[t]) for (let k = 0; k < 3; k++) { const i = fa[t*3+k]; out.push(X[i*3], X[i*3+1], X[i*3+2]); }
+  return { P:Float32Array.from(out), before:nF0, after:nF, collapsed };
+}
+function dcmVolume(P){ let s = 0; for (let i = 0; i < P.length; i += 9) s += P[i]*(P[i+4]*P[i+8]-P[i+5]*P[i+7]) - P[i+1]*(P[i+3]*P[i+8]-P[i+5]*P[i+6]) + P[i+2]*(P[i+3]*P[i+7]-P[i+4]*P[i+6]); return s / 6; }
+
+/* ---- очистка фигуры: окно и применение ---- */
+const DCM = { tol:'auto' };
+// «иголки»: треугольники с высотой меньше 0,05 мм
+function dcmThin(P){ let n = 0; for (let i = 0; i < P.length; i += 9) { const ux = P[i+3]-P[i], uy = P[i+4]-P[i+1], uz = P[i+5]-P[i+2], vx = P[i+6]-P[i], vy = P[i+7]-P[i+1], vz = P[i+8]-P[i+2], wx = P[i+6]-P[i+3], wy = P[i+7]-P[i+4], wz = P[i+8]-P[i+5];
+  const a = Math.hypot(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx) / 2, L = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(wx, wy, wz)); if (a < 1e-9 || 2 * a / L < 0.05) n++; } return n; }
+// авто: берём самый слабый допуск, после которого «иголок» почти не остаётся, пока объём меняется меньше чем на 1%
+function dcmAuto(P){
+  const v0 = dcmVolume(P); let best = null;
+  for (const tol of [0.03, 0.06, 0.1]) {
+    const r = dcmRun(P, tol), dv = v0 ? Math.abs(dcmVolume(r.P) - v0) / Math.abs(v0) : 0;
+    if (dv > 0.01 && best) break;
+    best = { ...r, tol }; if (dcmThin(r.P) <= Math.max(8, r.after * 0.01)) break;
+  }
+  return best;
+}
+
+function dcmApply(items, tol){
+  const news = [], rep = [];
+  for (const it of items) {
+    const P = worldTris([it]); if (P.length < 9) continue;
+    const r = tol === 'auto' ? dcmAuto(P) : dcmRun(P, +tol), v0 = dcmVolume(P), v1 = dcmVolume(r.P), dv = v0 ? Math.abs(v1 - v0) / Math.abs(v0) : 0;
+    if (r.after < 4 || dv > 0.03) { rep.push(`${it.name}: пропущена (объём менялся бы на ${(dv * 100).toFixed(1)}%)`); continue; }
+    if (r.after >= r.before) { rep.push(`${it.name}: уже чистая`); continue; }
+    const src = meshesOf(it)[0], m = solidMesh(r.P, TOPO.smoothNormals(r.P), src?.userData.color ?? DEFAULT_COLOR);
+    if (src?.userData.mat) { m.userData.mat = src.userData.mat; applyMat(m); }
+    m.name = it.name; news.push({ it, m }); rep.push(`${it.name}: ${r.before} → ${r.after} треугольников${tol === 'auto' ? ', сила ' + r.tol + ' мм' : ''} (объём ${dv ? (dv * 100).toFixed(2) + '%' : 'тот же'})`);
+  }
+  return { news, rep };
+}
+function dcmDialog(){
+  cancelModes(); closeMenu();
+  const items = selection.length ? printable([...selection]) : [];
+  if (!items.length) return toast('Выберите фигуру, которую нужно очистить');
+  bldDlg('Очистка фигуры', [
+    { k:'sel', id:'tol', l:'Сила очистки', v:DCM.tol, o:[['auto', 'Авто (рекомендуется): подберёт силу сама'], ['0.01', 'Слабая: только явный мусор (0,01 мм)'], ['0.03', 'Обычная: мусор и лишние линии (0,03 мм)'], ['0.1', 'Сильная: заодно сгладит мелкие неровности (0,1 мм)'], ['0.3', 'Максимальная: упрощает форму (0,3 мм)']] }],
+    'Очистить', v => { DCM.tol = v.tol; return bldBusy(async () => {
+      const o = dcmApply(items, v.tol); if (!o.news.length) return o.rep.join('; ') || 'Нечего очищать';
+      bldReplace(o.news.map(x => x.it), o.news.map(x => x.m)); return o.rep.join('; ') + '. Ctrl+Z — вернуть как было';
+    }); },
+    'Убирает «артефакты» после вытягиваний, скруглений и булевых операций: лишние линии на плоскостях, тонкие иголки, щели между точками. Размеры фигуры не меняются (допуск — выбранные доли миллиметра). Если результат не понравится, Ctrl+Z.');
+}
+
 const BLD_MENU = [
+  { label:'Очистка фигуры (артефакты)…', action:() => dcmDialog() },
   { label:'Моя библиотека деталей…', action:() => libDialog() },
   { label:'Сохранить выбранное в библиотеку…', action:() => libSave() },
   { label:'Чертёж: виды и размеры…', action:() => drwDialog() },
@@ -7785,7 +8026,7 @@ function ctxItems(e){
   return [{ head:'Сцена' },
     clipboard && { label:'Вставить', icon:'<path d="M9 4h6v3H9zM6 6H5v15h14V6h-1"/>', key:'Ctrl+V', action:() => paste() },
     { label:'Выделить всё', icon:'<path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/>', key:'Ctrl+A', action:() => selectAll() },
-    hid && { label:`Показать скрытые (${hid})`, icon:ICON.eye, key:'Ctrl+Shift+H', action:() => showAll() },
+    hid && { label:`Показать скрытые (${hid})…`, icon:ICON.eye, action:() => showPick() },
     'sep',
     { label:'Добавить фигуру', icon:PICON.box, sub:[...PRIM_MENU, { label:'Объёмный текст', icon:ICON.text, key:'T', action:() => startPlace('text') }] },
     { label:'Новый эскиз', icon:'<path d="M4 20l4-1 11-11-3-3L5 16z"/>', sub:[
@@ -7793,6 +8034,10 @@ function ctxItems(e){
     'sep',
     { label:'Вид', icon:ICON.eye, sub:[
       { label:'Домой', key:'H', action:() => goHome() },
+      { label:'Двигать начало координат вкл / выкл', action:() => window.orgEditSet(!ORG.edit) },
+      { label:'Начало координат: в центр стола', action:() => orgSet(0, 0, 'Начало координат — в центре стола') },
+      { label:'Начало координат: в центр выбранной фигуры', action:() => orgSelected('c') },
+      { label:'Начало координат: в угол выбранной фигуры', action:() => orgSelected('min') },
       { label:'Показать всё', key:'F', action:() => fitAll() },
       { label:'Красивый кадр (PNG)…', action:() => photoDialog() },
       { label:'Оборот 360°: видео или GIF…', action:() => turntableDialog() },
