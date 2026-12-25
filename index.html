@@ -2254,6 +2254,111 @@ function meshShells(P, allClosed){
   }
   return list;
 }
+/* --- стенки нулевой толщины: два слоя треугольников друг на друге, смотрящие в разные стороны --- */
+function cancelWalls(P){
+  const n = P.length / 9, T = [];
+  const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]], dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let t = 0; t < n; t++) {
+    const v = [0, 3, 6].map(j => [P[t*9+j], P[t*9+j+1], P[t*9+j+2]]), c = cross(sub(v[1], v[0]), sub(v[2], v[0])), l = Math.hypot(...c);
+    const min = [0, 1, 2].map(i => Math.min(v[0][i], v[1][i], v[2][i])), max = [0, 1, 2].map(i => Math.max(v[0][i], v[1][i], v[2][i]));
+    for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], min[i]); hi[i] = Math.max(hi[i], max[i]); }
+    T.push({ v, n: l > 1e-7 ? [c[0]/l, c[1]/l, c[2]/l] : null, min, max, with:[] });
+  }
+  // соседей ищем по сетке ячеек, чтобы не сравнивать все со всеми
+  const cell = Math.max(0.5, Math.max(hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2]) / 40), grid = new Map(), big = [];
+  const flat2 = (t, base) => { const u0 = sub(base.v[1], base.v[0]), l = Math.hypot(...u0), u = u0.map(x => x / l), w = cross(base.n, u); return { u, w, o:base.v[0], pts:t.v.map(p => { const d = sub(p, base.v[0]); return [dot(d, u), dot(d, w)]; }) }; };
+  const area2 = q => q.reduce((s, a, i) => { const b = q[(i+1) % q.length]; return s + a[0]*b[1] - b[0]*a[1]; }, 0) / 2;
+  const clip = (poly, a, b, keepLeft) => {       // часть многоугольника по одну сторону от прямой ab
+    const ex = b[0]-a[0], ey = b[1]-a[1], l = Math.hypot(ex, ey) || 1, side = p => (keepLeft ? 1 : -1) * (ex*(p[1]-a[1]) - ey*(p[0]-a[0])) / l, out = [];
+    for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i+1) % poly.length], sp = side(p), sq = side(q);
+      if (sp >= -1e-5) out.push(p);
+      if ((sp > 1e-5 && sq < -1e-5) || (sp < -1e-5 && sq > 1e-5)) { const k = sp / (sp - sq); out.push([p[0] + (q[0]-p[0])*k, p[1] + (q[1]-p[1])*k]); } }
+    return out;
+  };
+  const cut = (poly, tri) => {                    // poly минус треугольник → выпуклые куски
+    const c = area2(tri) < 0 ? [tri[0], tri[2], tri[1]] : tri, out = []; let rest = poly;
+    for (let i = 0; i < 3 && rest.length > 2; i++) { const a = c[i], b = c[(i+1)%3], o = clip(rest, a, b, false); if (o.length > 2 && Math.abs(area2(o)) > 1e-6) out.push(o); rest = clip(rest, a, b, true); }
+    return out;
+  };
+  let pairs = 0;
+  const test = (i, j) => {
+    const A = T[i], B = T[j];
+    if (dot(A.n, B.n) > -0.999) return;
+    for (let k = 0; k < 3; k++) if (A.min[k] > B.max[k] + 0.003 || B.min[k] > A.max[k] + 0.003) return;
+    if (!(B.v.every(p => Math.abs(dot(sub(p, A.v[0]), A.n)) < 0.004) || A.v.every(p => Math.abs(dot(sub(p, B.v[0]), B.n)) < 0.004))) return;
+    const a = flat2(A, A).pts, b = flat2(B, A).pts;
+    let common = a; const c = area2(b) < 0 ? [b[0], b[2], b[1]] : b;
+    for (let k = 0; k < 3 && common.length > 2; k++) common = clip(common, c[k], c[(k+1)%3], true);
+    if (common.length > 2 && Math.abs(area2(common)) > 2e-5) { A.with.push(j); B.with.push(i); pairs++; }
+  };
+  T.forEach((t, i) => {
+    if (!t.n) return;
+    const a = t.min.map((x, k) => Math.floor((x - lo[k]) / cell)), b = t.max.map((x, k) => Math.floor((x - lo[k]) / cell));
+    const count = (b[0]-a[0]+1) * (b[1]-a[1]+1) * (b[2]-a[2]+1), seen = new Set(big);
+    if (count > 300) { for (let j = 0; j < i; j++) if (T[j].n) test(j, i); big.push(i); return; }
+    for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) { const k = x + ',' + y + ',' + z; let l = grid.get(k); if (!l) grid.set(k, l = []); for (const j of l) seen.add(j); l.push(i); }
+    for (const j of seen) test(j, i);
+  });
+  if (!pairs) return null;
+  const hit = new Set(T.map((t, i) => t.with.length ? i : -1).filter(i => i >= 0));
+  const out = [], vkey = p => p.map(x => Math.round(x * 1e3)).join(), known = new Map();
+  for (const t of T) for (const p of t.v) known.set(vkey(p), p);
+  for (const t of T) {
+    if (!t.with.length) { for (const p of t.v) out.push(...p); continue; }
+    const f = flat2(t, t); let pieces = [f.pts];
+    for (const j of t.with) { const tri = flat2(T[j], t).pts; pieces = pieces.flatMap(q => cut(q, tri)); }
+    for (const q of pieces) {
+      const p3 = q.map(([x, y]) => { const p = [0, 1, 2].map(k => f.o[k] + f.u[k]*x + f.w[k]*y); return known.get(vkey(p)) || p; });
+      for (let i = 1; i + 1 < p3.length; i++) { const c = cross(sub(p3[i], p3[0]), sub(p3[i+1], p3[0])); if (Math.hypot(...c) > 2e-6) out.push(...p3[0], ...p3[i], ...p3[i+1]); }
+    }
+  }
+  // сшиваем точки, разошедшиеся на сотые доли миллиметра, — только там, где что-то вырезали
+  const zone = T.filter(t => t.with.length), TOL = 0.03, hash = new Map();
+  const near = p => zone.some(t => p[0] > t.min[0]-0.1 && p[0] < t.max[0]+0.1 && p[1] > t.min[1]-0.1 && p[1] < t.max[1]+0.1 && p[2] > t.min[2]-0.1 && p[2] < t.max[2]+0.1);
+  const hk = (x, y, z) => x + ',' + y + ',' + z;
+  const snap = p => {
+    const c = p.map(x => Math.floor(x / TOL));
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) for (const q of hash.get(hk(c[0]+x, c[1]+y, c[2]+z)) || []) if (Math.hypot(p[0]-q[0], p[1]-q[1], p[2]-q[2]) < TOL) return q;
+    const k = hk(...c); (hash.get(k) || hash.set(k, []).get(k)).push(p); return p;
+  };
+  const res = [], cache = new Map();
+  for (let i = 0; i < out.length; i += 9) {
+    const tri = [0, 3, 6].map(j => { const p = [out[i+j], out[i+j+1], out[i+j+2]], k = p.join(); let r = cache.get(k); if (!r) cache.set(k, r = near(p) ? snap(p) : p); return r; });
+    res.push(...tri[0], ...tri[1], ...tri[2]);   // вырожденные не выбрасываем: они сшивают Т-стыки соседей
+  }
+  // лишний лепесток: все три его ребра общие сразу для трёх и более треугольников
+  const id = p => p.map(x => Math.round(x * 1e3)).join(), cnt = new Map(), eks = [];
+  for (let i = 0; i < res.length; i += 9) { const v = [0, 3, 6].map(j => id([res[i+j], res[i+j+1], res[i+j+2]])), e = [0, 1, 2].map(k => [v[k], v[(k+1)%3]].sort().join('|')); eks.push(e); for (const k of e) cnt.set(k, (cnt.get(k) || 0) + 1); }
+  const fin = [];
+  eks.forEach((e, t) => { if (e.every(k => cnt.get(k) >= 3 && k.split('|')[0] !== k.split('|')[1])) e.forEach(k => cnt.set(k, cnt.get(k) - 1)); else fin.push(...res.slice(t*9, t*9+9)); });
+  return { P:fin, pairs, hit };
+}
+const meshVol = P => meshShells(P).reduce((a, x) => a + x.vol, 0);
+const openEdges = P => { const T = TOPO.build(P); let k = 0; for (const e of T.edges.values()) if (e.tris.length !== 2) k++; return k; };
+// убирает все двойные стенки; результат принимается, только если дыр не прибавилось и объём почти тот же
+function fixWalls(pos){
+  const v0 = meshVol(pos); if (!(Math.abs(v0) > 1)) return null;
+  let cur = pos, done = false;
+  for (let pass = 0; pass < 4; pass++) {
+    const r = cancelWalls(cur); if (!r || r.P.length < 36) break;
+    const T = TOPO.build(r.P);
+    if (openEdges(T.P) > openEdges(cur) || Math.abs(meshVol(T.P) - v0) > Math.max(3, Math.abs(v0) * 0.001)) break;
+    cur = r.P; done = true;
+  }
+  return done ? cur : null;
+}
+function dropWalls(geo){
+  if (geo.index || geo.attributes.color) return false;
+  const P = geo.attributes.position.array; if (P.length < 108 || P.length > 540000) return false;
+  try {
+    const out = fixWalls(Array.from(P)); if (!out) return false;
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(TOPO.smoothNormals(out), 3));
+    geo.computeBoundingBox(); geo.computeBoundingSphere(); return true;
+  } catch (e) { console.warn('стенки', e); return false; }
+}
 function dropGhosts(geo){
   if (geo.index) return 0;
   const P = geo.attributes.position.array; if (P.length > 1800000 || P.length < 18) return 0;
@@ -2273,7 +2378,7 @@ function dropGhosts(geo){
   return bad.length;
 }
 function storeGeo(geo, id = geoSeq++){
-  dropGhosts(geo);
+  dropGhosts(geo); dropWalls(geo);
   const heavy = geo.attributes.position.count > 600000;    // очень большие STL — без линий рёбер
   GEO_STORE.set(id, { geo, edges: heavy ? new Float32Array(0) : CSG.edges(geo.attributes.position.array) });
   geoSeq = Math.max(geoSeq, id + 1);
@@ -2548,8 +2653,29 @@ function capRemoved(T, del){
   }
   return out;
 }
-const openEdges = P => { const T = TOPO.build(P); let k = 0; for (const e of T.edges.values()) if (e.tris.length !== 2) k++; return k; };
-function deleteSub(){
+// стянуть выделенные точки в одну: вершина уходит в ближайшую соседнюю, ребро или грань — в свою середину
+function collapsePicked(T, picks){
+  const to = new Map();
+  for (const p of picks) {
+    if (p.kind === 'vertex') {
+      let best = null, bd = 1e9;
+      for (const t of T.vtris[p.v]) for (let k = 0; k < 3; k++) { const u = T.vid[t*3+k]; if (u === p.v || to.has(u)) continue; const d = Math.hypot(...[0, 1, 2].map(i => T.V[u][i] - T.V[p.v][i])) * (T.vsharp[u].length ? 1 : 1.5); if (d < bd) { bd = d; best = u; } }
+      if (best !== null) to.set(p.v, T.V[best]);
+    } else {
+      const vs = [...new Set(p.kind === 'edge' ? p.ch.segs.flatMap(e => [e.a, e.b]) : T.faces[p.f].tris.flatMap(t => [T.vid[t*3], T.vid[t*3+1], T.vid[t*3+2]]))];
+      const lo = [0, 1, 2].map(i => Math.min(...vs.map(v => T.V[v][i]))), hi = [0, 1, 2].map(i => Math.max(...vs.map(v => T.V[v][i])));
+      const mid = lo.map((x, i) => (x + hi[i]) / 2);
+      for (const v of vs) to.set(v, mid);
+    }
+  }
+  const out = [];
+  for (let t = 0; t < T.n; t++) {
+    const q = [0, 1, 2].map(k => to.get(T.vid[t*3+k]) || T.V[T.vid[t*3+k]]), key = q.map(x => x.join());
+    if (key[0] !== key[1] && key[1] !== key[2] && key[0] !== key[2]) out.push(...q[0], ...q[1], ...q[2]);
+  }
+  return out;
+}
+async function deleteSub(){
   const item = FX.item, T = FX.T, picks = FX.picks;
   if (!item || !T || !picks.length) return;
   const tris = new Set();
@@ -2560,18 +2686,30 @@ function deleteSub(){
   }
   const shells = meshShells(T.P, true), main = shells.reduce((a, b) => Math.abs(b.vol) > Math.abs(a.vol) ? b : a);
   const hit = shells.filter(s => s.tris.some(t => tris.has(t)));
+  const vol = meshVol(T.P), opens = openEdges(T.P);
+  const good = a => a && a.length >= 36 && openEdges(a) <= opens;
   let pos = null, msg = '';
-  if (shells.length > 1 && !hit.includes(main) && hit.every(s => s.closed)) {                 // выделен отдельный кусок — убираем его целиком
+  if (shells.length > 1 && !hit.includes(main) && hit.every(s => s.closed)) {   // выделен отдельный кусок — убираем его целиком
     const gone = new Set(hit.flatMap(s => s.tris));
     pos = []; for (let t = 0; t < T.n; t++) if (!gone.has(t)) for (let k = 0; k < 9; k++) pos.push(T.P[t*9+k]);
     msg = hit.length === 1 ? 'Отдельный кусок удалён' : `Удалено кусков: ${hit.length}`;
-  } else if (picks.every(p => p.kind === 'face')) {
-    pos = capRemoved(T, tris);
-    if (!pos || pos.length < 36 || openEdges(pos) > openEdges(T.P)) return toast('Эту грань убрать нельзя: фигура останется с дырой. Чтобы убрать отверстие или выступ, выделите с Ctrl все его стенки (и дно)');
-    const vol = a => meshShells(a).reduce((x, s) => x + s.vol, 0);
-    if (Math.abs(vol(pos) - vol(T.P)) < 1e-3 && TOPO.build(pos).faces.length === T.faces.length) return toast('Эта грань — сама поверхность фигуры, убирать нечего');
-    msg = 'Грань убрана';
-  } else return toast('Это край самой фигуры, отдельно его убрать нельзя. Чтобы убрать отверстие или выступ, выделите его стенки (грани) и нажмите «Удалить»');
+  }
+  if (!pos) {                                                    // выделенное касается двойной стенки — убираем стенки
+    const w = cancelWalls(T.P);
+    if (w && [...tris].some(t => w.hit.has(t))) { pos = fixWalls(T.P); if (pos) msg = 'Двойные стенки убраны'; }
+  }
+  if (!pos && picks.every(p => p.kind === 'face')) {
+    const c = capRemoved(T, tris);
+    if (good(c) && !(Math.abs(meshVol(c) - vol) < 1e-3 && TOPO.build(c).faces.length === T.faces.length)) { pos = c; msg = 'Грань убрана'; }
+  }
+  if (!pos) {                                                    // остаётся стянуть — это меняет форму, поэтому спрашиваем
+    const onlyVerts = picks.every(p => p.kind === 'vertex');
+    if (!onlyVerts && !await uiConfirm('Убрать выделенное без изменения формы нельзя: это часть самой фигуры. Стянуть выделенное в одну точку? Форма изменится, вернуть можно через Ctrl+Z.', { title:'Удаление', ok:'Стянуть', danger:true })) return;
+    if (FX.item !== item || sel1() !== item) return;
+    const c = collapsePicked(T, picks);
+    if (!good(c) || Math.abs(meshVol(c)) < Math.abs(vol) * 0.2) return toast('Не получилось: фигура развалилась бы. Выделите меньший участок');
+    pos = c; msg = onlyVerts ? 'Точка убрана' : 'Стянуто';
+  }
   const src = meshesOf(item)[0], m = solidMesh(pos, TOPO.smoothNormals(pos), src?.userData.color ?? DEFAULT_COLOR);
   if (src?.userData.mat) { m.userData.mat = src.userData.mat; applyMat(m); }
   m.name = item.name; FX.picks = []; FX.hover = null;
@@ -4551,7 +4689,7 @@ const HELP = [
                ['Ctrl+A', 'Выделить всё'], ['Ctrl+H · Ctrl+Shift+H', 'Скрыть выбранное · показать все'], ['Alt (удерживать)', 'Без привязки к сетке']]],
   ['Грани и рёбра', [['Щелчок по выбранной фигуре', 'Выбрать грань, ребро или вершину'], ['Ctrl + щелчок', 'Добавить ещё грань / ребро'],
                      ['Меню внизу', 'Вытянуть, Сдвинуть, Оболочка, Скругление, Фаска'], ['Enter или щелчок мимо', 'Применить'], ['Esc', 'Отменить / снять выделение']]],
-  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Грань → «Удалить» (Del)', 'Убрать отверстие, выступ или отдельный кусок'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['T', 'Объёмный текст'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
+  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Выделить → «Удалить» (Del)', 'Точка, ребро, грань, отверстие, выступ, двойная стенка'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['T', 'Объёмный текст'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
   ['Файлы', [['Ctrl+S', 'Сохранить проект'], ['Ctrl+O', 'Открыть проект или STL'], ['Ctrl+E', 'Экспорт STL'], ['Ctrl+P', 'Печать на принтер'], ['Ctrl+Shift+P', 'Печать на 3D-принтер'], ['Ctrl+Z · Ctrl+Y', 'Отменить · повторить']]],
   ['Прочее', [['Правый щелчок', 'Контекстное меню (тянуть — вращать вид)'], ['F2', 'Переименовать'], ['Esc', 'Отменить операцию или снять выделение'], ['Ctrl+,', 'Настройки'], ['F1', 'Эта справка']]]
 ];
