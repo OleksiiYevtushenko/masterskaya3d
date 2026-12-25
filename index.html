@@ -190,6 +190,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 #toast{position:absolute;left:50%;bottom:22px;transform:translate(-50%,20px);opacity:0;transition:.25s;background:#23272eee;color:#fff;padding:10px 16px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.3);pointer-events:none;font-size:13px}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .mbox.wide{width:min(760px,calc(100vw - 32px))}
+.imgbox{display:flex;gap:18px;flex-wrap:wrap}.imgbox>div{flex:1 1 300px;min-width:0}
+.imgbox canvas{display:block;width:100%;max-width:340px;aspect-ratio:1;margin:8px 0;background:#e8ecf2;border-radius:8px}
+.imgbox .prow input[type=number],.imgbox .prow select{width:150px}
 .help{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:4px 22px;max-height:65vh;overflow:auto}
 .help h4{margin:10px 0 4px;font-size:12px;color:var(--accent2,#6fb1ff);text-transform:uppercase;letter-spacing:.05em}
 .hrow{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid #ffffff10;font-size:12.5px}
@@ -654,7 +657,7 @@ const TOOLS = [
   {name:'Измерение', icon:'measure', items:[
     {label:'Расстояние между точками', icon:ICON.measure, action:() => startMeasure()},
     {label:'Габариты выбранного вкл / выкл', icon:'<path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>', action:() => toggleDims()}]},
-  {name:'Текст', icon:'text', items:[{label:'Объёмный текст', icon:ICON.text, key:'T', action:() => startPlace('text')}]},
+  {name:'Текст', icon:'text', items:[{label:'Объёмный текст', icon:ICON.text, key:'T', action:() => startPlace('text')}, {label:'Фигура из картинки…', icon:ICON.text, action:() => imgDialog()}]},
   'sep',
   {name:'Привязка', icon:'snap', items:[
     {label:'Прижать грань к грани', icon:ICON.snap, action:() => startSnapFace()},
@@ -672,6 +675,7 @@ const TOOLS = [
     {label:'Подшипник (настраиваемый)…', action:() => bldBearingDialog()},
     {label:'Готовая деталь…', action:() => bldPartsDialog()},
     {label:'Подставка с именем…', action:() => bldStandDialog()},
+    {label:'Фигура из картинки (брелок, значок, трафарет)…', action:() => imgDialog()},
     {label:'Штифт / шарнир между фигурами…', action:() => bldJointDialog()},
     {label:'Разрезать на части…', action:() => bldCutDialog()},
     {label:'Автоподдержки…', action:() => bldSupportDialog()},
@@ -4689,7 +4693,7 @@ const HELP = [
                ['Ctrl+A', 'Выделить всё'], ['Ctrl+H · Ctrl+Shift+H', 'Скрыть выбранное · показать все'], ['Alt (удерживать)', 'Без привязки к сетке']]],
   ['Грани и рёбра', [['Щелчок по выбранной фигуре', 'Выбрать грань, ребро или вершину'], ['Ctrl + щелчок', 'Добавить ещё грань / ребро'],
                      ['Меню внизу', 'Вытянуть, Сдвинуть, Оболочка, Скругление, Фаска'], ['Enter или щелчок мимо', 'Применить'], ['Esc', 'Отменить / снять выделение']]],
-  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Выделить → «Удалить» (Del)', 'Точка, ребро, грань, отверстие, выступ, двойная стенка'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['T', 'Объёмный текст'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
+  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Выделить → «Удалить» (Del)', 'Точка, ребро, грань, отверстие, выступ, двойная стенка'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['Текст → «Фигура из картинки»', 'Брелок, значок, трафарет из рисунка или логотипа'], ['T', 'Объёмный текст'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
   ['Файлы', [['Ctrl+S', 'Сохранить проект'], ['Ctrl+O', 'Открыть проект или STL'], ['Ctrl+E', 'Экспорт STL'], ['Ctrl+P', 'Печать на принтер'], ['Ctrl+Shift+P', 'Печать на 3D-принтер'], ['Ctrl+Z · Ctrl+Y', 'Отменить · повторить']]],
   ['Прочее', [['Правый щелчок', 'Контекстное меню (тянуть — вращать вид)'], ['F2', 'Переименовать'], ['Esc', 'Отменить операцию или снять выделение'], ['Ctrl+,', 'Настройки'], ['F1', 'Эта справка']]]
 ];
@@ -7944,9 +7948,339 @@ async function libDialog(){
     } });
 }
 
+/* ======================= Фигура из картинки: брелок, значок, трафарет ======================= */
+// растр → маска → контуры → сетка. Все плоские действия (поле вокруг рисунка, колечко, перемычки) делаются на растре.
+const IMG = { type:'key', size:50, T:3, H:1.5, engr:'up', margin:3, shape:'contour', hole:4, src:'auto', thr:128, inv:false, fat:0, smooth:1, bridge:1.2, stT:1.2, stM:8, img:null, name:'' };
+// квадрат расстояния до ближайшего пикселя маски (Фельценшвальб)
+function imgDist(mask, W, H){
+  const INF = 1e12, d = new Float64Array(W * H), n = Math.max(W, H), f = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let i = 0; i < W * H; i++) d[i] = mask[i] ? 0 : INF;
+  const pass = (len, off, step) => {
+    for (let q = 0; q < len; q++) f[q] = d[off + q * step];
+    let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]);
+      while (s <= z[k]) { k--; s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]); }
+      v[++k] = q; z[k] = s; z[k+1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k+1] < q) k++; d[off + q * step] = (q - v[k]) ** 2 + f[v[k]]; }
+  };
+  for (let x = 0; x < W; x++) pass(H, x, W);
+  for (let y = 0; y < H; y++) pass(W, y * W, 1);
+  return d;
+}
+const imgGrow = (mask, W, H, r) => { if (!(r > 0)) return mask.slice(); const d = imgDist(mask, W, H), r2 = r * r; return Uint8Array.from(d, x => x <= r2 ? 1 : 0); };
+// связные куски маски (по четырём соседям)
+function imgLabels(mask, W, H){
+  const lab = new Int32Array(W * H), list = [], st = [];
+  for (let i = 0; i < W * H; i++) if (mask[i] && !lab[i]) {
+    const id = list.length + 1, px = []; lab[i] = id; st.push(i);
+    while (st.length) { const p = st.pop(), x = p % W; px.push(p);
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < W * H && mask[q] && !lab[q]) { lab[q] = id; st.push(q); } }
+    list.push(px);
+  }
+  return { lab, list };
+}
+// соединяет отдельные куски маски с главным кратчайшими перемычками шириной wide (пикс.); возвращает их число
+function imgJoin(mask, W, H, wide, crumb, mainAt){
+  let joined = 0;
+  for (let pass = 0; pass < 40; pass++) {
+    const { lab, list } = imgLabels(mask, W, H); if (list.length < 2) break;
+    const main = mainAt !== undefined ? lab[mainAt] : list.reduce((best, c, k) => c.length > list[best].length ? k : best, 0) + 1;
+    const rest = list.map((c, k) => ({ c, id:k + 1 })).filter(q => q.id !== main);
+    for (const q of rest) if (q.c.length < crumb) for (const i of q.c) mask[i] = 0;
+    const c = rest.find(q => q.c.length >= crumb)?.c; if (!c) break;
+    const from = new Int32Array(W * H).fill(-1), queue = c.slice(); for (const i of c) from[i] = i;
+    let hit = -1;
+    for (let q = 0; q < queue.length && hit < 0; q++) { const p = queue[q];
+      for (const n of [p - 1, p + 1, p - W, p + W]) if (n >= 0 && n < W*H && from[n] < 0) { from[n] = from[p]; if (mask[n]) { hit = n; break; } queue.push(n); } }
+    if (hit < 0) break;
+    const a = from[hit], ax = a % W, ay = a / W | 0, bx = hit % W, by = hit / W | 0, r = Math.max(1, wide / 2), len = Math.hypot(bx-ax, by-ay) || 1, ux = (bx-ax)/len, uy = (by-ay)/len, ext = Math.min(r, 3) + 1;
+    for (let y = Math.floor(Math.min(ay, by) - r - ext); y <= Math.max(ay, by) + r + ext; y++) for (let x = Math.floor(Math.min(ax, bx) - r - ext); x <= Math.max(ax, bx) + r + ext; x++) {
+      const t = (x-ax)*ux + (y-ay)*uy, s = Math.abs((x-ax)*uy - (y-ay)*ux);
+      if (t >= -ext && t <= len + ext && s <= r && x > 1 && y > 1 && x < W - 2 && y < H - 2) mask[y*W+x] = 1;
+    }
+    joined++;
+  }
+  return joined;
+}
+function imgFillHoles(mask, W, H){
+  const empty = Uint8Array.from(mask, v => v ? 0 : 1), { lab } = imgLabels(empty, W, H), outer = lab[0];
+  return Uint8Array.from(mask, (v, i) => v || lab[i] !== outer ? 1 : 0);
+}
+// замкнутые контуры маски («марширующие квадраты» по чуть размытой маске), материал слева
+function imgContours(mask, W, H, smooth){
+  let f = Float32Array.from(mask);
+  for (let pass = 0; pass < smooth; pass++) {
+    const g = new Float32Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += f[(y+j)*W + x+i] * (2 - Math.abs(i)) * (2 - Math.abs(j)); g[y*W+x] = s / 16; }
+    f = g;
+  }
+  const next = new Map(), pt = new Map();
+  for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) {
+    const c = [[x, y], [x+1, y], [x+1, y+1], [x, y+1]], v = c.map(([a, b]) => f[b*W+a] - 0.5001), ins = v.map(a => a > 0);
+    if (ins[0] === ins[1] && ins[1] === ins[2] && ins[2] === ins[3]) continue;
+    const eid = [(y*W+x)*2, (y*W+x+1)*2+1, ((y+1)*W+x)*2, (y*W+x)*2+1];
+    const cross = [];
+    for (let e = 0; e < 4; e++) { const a = e, b = (e+1) % 4; if (ins[a] === ins[b]) continue;
+      const k = Math.min(0.98, Math.max(0.02, v[a] / (v[a] - v[b])));
+      pt.set(eid[e], [c[a][0] + (c[b][0] - c[a][0]) * k, c[a][1] + (c[b][1] - c[a][1]) * k]);
+      cross.push({ id:eid[e], start:ins[a] }); }
+    cross.forEach((s, i) => { if (s.start) next.set(s.id, cross[(i + cross.length - 1) % cross.length].id); });
+  }
+  const loops = [], seen = new Set();
+  for (const s of next.keys()) {
+    if (seen.has(s)) continue;
+    const L = []; let k = s;
+    while (k !== undefined && !seen.has(k)) { seen.add(k); L.push(pt.get(k)); k = next.get(k); }
+    if (L.length > 3) loops.push(L);
+  }
+  return loops;
+}
+function imgSimplify(L, eps){
+  const n = L.length; let far = 0, fd = -1;
+  for (let i = 1; i < n; i++) { const d = (L[i][0]-L[0][0])**2 + (L[i][1]-L[0][1])**2; if (d > fd) { fd = d; far = i; } }
+  const keep = new Uint8Array(n + 1); keep[0] = keep[far] = keep[n] = 1;
+  const at = i => L[i % n], st = [[0, far], [far, n]];
+  while (st.length) {
+    const [a, b] = st.pop(), A = at(a), B = at(b), dx = B[0]-A[0], dy = B[1]-A[1], l = Math.hypot(dx, dy) || 1;
+    let m = -1, md = eps;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs(dx*(at(i)[1]-A[1]) - dy*(at(i)[0]-A[0])) / l; if (d > md) { md = d; m = i; } }
+    if (m >= 0) { keep[m] = 1; st.push([a, m], [m, b]); }
+  }
+  return L.filter((_, i) => keep[i]);
+}
+const imgArea = L => L.reduce((s, a, i) => { const b = L[(i+1) % L.length]; return s + a[0]*b[1] - b[0]*a[1]; }, 0) / 2;
+function imgLoops(mask, W, H, smooth){
+  return imgContours(mask, W, H, smooth).map(L => imgSimplify(L, 0.45)).filter(L => L.length > 2 && Math.abs(imgArea(L)) > 3);
+}
+// вложенность контуров: чётная глубина — наружный край, нечётная — отверстие
+function imgNest(loops){
+  const inside = (p, P) => P.reduce((r, a, i) => { const b = P[(i+1) % P.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1]) + a[0] ? !r : r; }, false);
+  const info = loops.map(L => ({ L, a:Math.abs(imgArea(L)), x0:Math.min(...L.map(p => p[0])), x1:Math.max(...L.map(p => p[0])), y0:Math.min(...L.map(p => p[1])), y1:Math.max(...L.map(p => p[1])), depth:0, parent:null }));
+  info.sort((p, q) => q.a - p.a);
+  info.forEach((c, i) => {
+    for (let j = i - 1; j >= 0; j--) { const o = info[j];
+      if (c.x0 < o.x0 || c.x1 > o.x1 || c.y0 < o.y0 || c.y1 > o.y1) continue;
+      if (inside(c.L[0], o.L)) { c.parent = o; c.depth = o.depth + 1; break; } }
+    const ccw = imgArea(c.L) > 0; if (ccw !== (c.depth % 2 === 0)) c.L = c.L.slice().reverse();
+  });
+  return info;
+}
+function imgMesh(layers, mm, cx, cy){
+  const out = [];
+  const P = (p, z) => out.push((p[0] - cx) * mm, (p[1] - cy) * mm, z);
+  const region = (loops, z, up) => {
+    const info = imgNest(loops);
+    for (const o of info) if (o.depth % 2 === 0) {
+      const holes = info.filter(h => h.parent === o).map(h => h.L), all = [o.L, ...holes].flat();
+      const v2 = l => l.map(p => new THREE.Vector2(p[0], p[1]));
+      const tris = THREE.ShapeUtils.triangulateShape(v2(o.L), holes.map(v2)).map(t => t.map(i => all[i]));
+      // разворачиваем все треугольники разом: у «плоских» (три точки на прямой) своего направления нет
+      const ccw = tris.reduce((s, [a, b, c]) => s + (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]), 0) > 0;
+      for (const [a, b, c] of tris) for (const p of ccw === up ? [a, b, c] : [a, c, b]) P(p, z);
+    }
+  };
+  const walls = (loops, z0, z1, flip) => {
+    for (const { L } of imgNest(loops)) L.forEach((p, i) => {
+      let a = p, b = L[(i+1) % L.length]; if (flip) [a, b] = [b, a];
+      P(a, z0); P(b, z0); P(b, z1); P(a, z0); P(b, z1); P(a, z1);
+    });
+  };
+  const { base, art, T, H, engr } = layers;
+  region(base, 0, false); walls(base, 0, T);
+  if (!art) region(base, T, true);
+  else {
+    region([...base, ...art], T, true);
+    if (engr) { region(art, T - H, true); walls(art, T - H, T, true); }
+    else { walls(art, T, T + H); region(art, T + H, true); }
+  }
+  return out;
+}
+// картинка → маска рисунка, обрезанная по краям и приведённая к нужному разрешению
+function imgInk(img, o, res){
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently:true });
+  const iw = img.naturalWidth || img.width || 600, ih = img.naturalHeight || img.height || 600;
+  const read = (sx, sy, sw, sh, w, h) => { c.width = w; c.height = h; g.clearRect(0, 0, w, h); g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+  const k0 = 800 / Math.max(iw, ih), w0 = Math.max(1, Math.round(iw * k0)), h0 = Math.max(1, Math.round(ih * k0));
+  const d0 = read(0, 0, iw, ih, w0, h0);
+  let clear = 0; for (let i = 3; i < d0.length; i += 4) if (d0[i] < 128) clear++;
+  const byAlpha = o.src === 'alpha' || (o.src === 'auto' && clear > w0 * h0 * 0.02);
+  const ink = (d, i) => {
+    const a = d[i+3] / 255, lum = (0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]) * a + 255 * (1 - a);
+    const v = byAlpha ? d[i+3] > 127 : lum < o.thr;
+    return o.inv ? !v : v;
+  };
+  let x0 = w0, y0 = h0, x1 = -1, y1 = -1;
+  for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) if (ink(d0, (y*w0+x)*4)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = res / Math.max(bw, bh), w = Math.max(2, Math.round(bw * k)), h = Math.max(2, Math.round(bh * k));
+  const d = read(x0 / k0, y0 / k0, bw / k0, bh / k0, w, h), mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[(h-1-y)*w + x] = ink(d, (y*w+x)*4) ? 1 : 0;    // ось Y вверх
+  return { mask, w, h };
+}
+function imgLayout(ink, o){
+  const res = Math.max(ink.w, ink.h), mm = o.size / res, px = v => v / mm;
+  const stencil = o.type === 'stencil', margin = stencil ? o.stM : o.type === 'flat' ? 0 : Math.max(o.margin, 3 * mm);
+  const R = o.type === 'key' ? o.hole / 2 + 2 : 0;
+  let pad = px(margin) + 4;
+  if (!stencil && o.type !== 'flat' && o.shape === 'round') pad = Math.max(pad, (Math.hypot(ink.w, ink.h) - Math.min(ink.w, ink.h)) / 2 + px(margin) + 4);
+  const padT = pad + px(o.type === 'key' ? o.hole + 3 : 0);
+  pad = Math.ceil(pad + px(o.fat));
+  const W = ink.w + 2 * pad, H = ink.h + pad + Math.ceil(padT + px(o.fat));
+  let art = new Uint8Array(W * H);
+  for (let y = 0; y < ink.h; y++) for (let x = 0; x < ink.w; x++) if (ink.mask[y*ink.w+x]) art[(y+pad)*W + x+pad] = 1;
+  if (o.fat > 0) art = imgGrow(art, W, H, px(o.fat));
+  // мелкий мусор (точки от сжатия картинки) выбрасываем
+  for (const c of imgLabels(art, W, H).list) if (c.length * mm * mm < 0.15) for (const i of c) art[i] = 0;
+  const cx = pad + ink.w / 2, cy = pad + ink.h / 2, m = px(margin);
+  const each = fn => { for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) fn(x, y, y*W+x); };
+  let base, islands = 0;
+  if (o.type === 'flat') base = art;
+  else if (stencil) {
+    const x0 = pad - m, x1 = pad + ink.w + m, y0 = pad - m, y1 = pad + ink.h + m;
+    base = new Uint8Array(W * H);
+    each((x, y, i) => { if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && !art[i]) base[i] = 1; });
+    // островки (середина буквы «О») выпали бы — соединяем их с рамкой перемычками
+    islands = imgJoin(base, W, H, px(o.bridge), 1 / (mm * mm), (Math.ceil(y0) + 1) * W + Math.ceil(x0) + 1);
+    art = null;
+  } else {
+    if (o.shape === 'round') { base = new Uint8Array(W * H); let r = 0; each((x, y, i) => { if (art[i]) r = Math.max(r, Math.hypot(x - cx, y - cy)); }); r += m; each((x, y, i) => { if (Math.hypot(x - cx, y - cy) <= r) base[i] = 1; }); }
+    else if (o.shape === 'rect') { base = new Uint8Array(W * H); const rad = Math.max(m, 1), hx = ink.w / 2 + m - rad, hy = ink.h / 2 + m - rad; each((x, y, i) => { if (Math.hypot(Math.max(0, Math.abs(x - cx) - hx), Math.max(0, Math.abs(y - cy) - hy)) <= rad) base[i] = 1; }); }
+    else base = imgFillHoles(imgGrow(art, W, H, m), W, H);
+    islands = imgJoin(base, W, H, Math.max(2 * m, px(4)), 1);      // брелок и значок — всегда одним куском
+    if (o.type === 'key') {
+      const hr = px(o.hole) / 2, or = px(R);
+      let top = -1, mid = Math.round(cx), best = 1e9;
+      each((x, y, i) => { if (base[i] && Math.abs(x - cx) < best - 0.5) best = Math.abs(x - cx); });
+      // колечко ставим в самую высокую точку основы около середины, чтобы оно крепко держалось
+      each((x, y, i) => { if (base[i] && Math.abs(x - cx) <= Math.max(or, best + 1) && (y > top || y === top && Math.abs(x - cx) < Math.abs(mid - cx))) { top = y; mid = x; } });
+      const ry = top + hr;
+      each((x, y, i) => { const d = Math.hypot(x - mid, y - ry); if (d <= or) base[i] = 1; if (d <= hr && !art[i]) base[i] = 0; });
+    }
+  }
+  return { W, H, mm, cx, cy, base, art:o.type === 'flat' ? null : art, islands };
+}
+function imgModel(lay, o){
+  const stencil = o.type === 'stencil';
+  const base = imgLoops(lay.base, lay.W, lay.H, o.smooth), art = lay.art ? imgLoops(lay.art, lay.W, lay.H, o.smooth) : null;
+  const T = stencil ? o.stT : o.T, engr = o.engr === 'down';
+  const layers = { base, art:art?.length ? art : null, T, H: engr ? Math.min(o.H, T - 0.4) : o.H, engr };
+  return { pos:imgMesh(layers, lay.mm, lay.W / 2, lay.H / 2), pieces:imgLabels(lay.base, lay.W, lay.H).list.length, layers };
+}
+const IMG_NAMES = { key:'Брелок', badge:'Значок', stencil:'Трафарет', flat:'Из картинки' };
+function imgCreate(){
+  if (!IMG.img) return toast('Сначала выберите картинку');
+  const ink = imgInk(IMG.img, IMG, Math.min(700, Math.max(250, Math.round(IMG.size * 8))));
+  if (!ink) return toast('Не вижу рисунка: подвиньте «Порог» или включите «Инвертировать»');
+  const lay = imgLayout(ink, IMG), { pos } = imgModel(lay, IMG);
+  if (pos.length < 36) return toast('Из этой картинки фигура не получилась');
+  closeModal();
+  const m = solidMesh(pos, TOPO.smoothNormals(pos), DEFAULT_COLOR);
+  const count = objects.children.filter(x => x.name.startsWith(IMG_NAMES[IMG.type])).length;
+  m.name = IMG_NAMES[IMG.type] + ' ' + (count + 1);
+  // ставим на свободное место поближе к середине стола, не поверх того, что уже стоит
+  if (objects.children.length) {
+    const taken = [...objects.children].map(x => selBox([x])), own = selBox([m]), spots = [];
+    for (let x = -200; x <= 200; x += 10) for (let y = -200; y <= 200; y += 10) spots.push([x, y]);
+    spots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    const free = spots.find(([x, y]) => !taken.some(t => t.max.x + 3 > own.min.x + x && t.min.x - 3 < own.max.x + x && t.max.y + 3 > own.min.y + y && t.min.y - 3 < own.max.y + y));
+    if (free) { m.position.x += free[0]; m.position.y += free[1]; }
+  }
+  bldReplace([], [m]);
+  toast(m.name + ' на столе' + (IMG.type === 'stencil' || IMG.type === 'flat' || IMG.engr === 'down' ? '' : `. Для двух цветов смените пластик на высоте ${r2(IMG.T)} мм`));
+}
+function imgDialog(){
+  cancelModes(); closeMenu();
+  const num = (k, l, min, max, step, cls) => `<div class="prow ${cls}"><label>${l}</label><input type="number" id="im_${k}" min="${min}" max="${max}" step="${step}" value="${IMG[k]}"></div>`;
+  const sel = (k, l, opts, cls = '') => `<div class="prow ${cls}"><label>${l}</label><select id="im_${k}">${opts.map(([v, n]) => `<option value="${v}"${IMG[k] === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  showModal({ title:'Фигура из картинки', wide:true,
+    body:`<div class="imgbox"><div>
+        <button class="mbtn" id="im_pick">Выбрать картинку…</button> <span class="hint" id="im_name"></span>
+        <input type="file" id="im_file" accept="image/*,.svg" hidden>
+        <canvas id="im_view" width="340" height="340"></canvas>
+        <div class="hint" id="im_info">Лучше всего подходит простой чёрный рисунок на белом или PNG без фона</div>
+      </div><div>
+        ${sel('type', 'Что сделать', [['key','Брелок'],['badge','Значок'],['stencil','Трафарет'],['flat','Только сам рисунок']])}
+        ${num('size', 'Размер рисунка, мм', 10, 200, 1, '')}
+        ${num('T', 'Толщина основы, мм', 0.6, 30, 0.2, 'f-kbf')}
+        ${sel('engr', 'Рисунок', [['up','Выпуклый'],['down','Вдавленный']], 'f-kb')}
+        ${num('H', 'Высота рисунка, мм', 0.2, 20, 0.2, 'f-kb')}
+        ${sel('shape', 'Форма основы', [['contour','По контуру'],['round','Круг'],['rect','Прямоугольник']], 'f-kb')}
+        ${num('margin', 'Поле вокруг, мм', 1, 30, 0.5, 'f-kb')}
+        ${num('hole', 'Отверстие колечка, мм', 2, 15, 0.5, 'f-k')}
+        ${num('stT', 'Толщина трафарета, мм', 0.4, 5, 0.2, 'f-s')}
+        ${num('stM', 'Рамка, мм', 3, 40, 1, 'f-s')}
+        ${num('bridge', 'Перемычки, мм', 0.6, 5, 0.2, 'f-s')}
+        ${sel('src', 'Рисунком считать', [['auto','Определить самому'],['dark','Тёмное'],['alpha','Непрозрачное']])}
+        <div class="prow"><label>Порог тёмного</label><input type="range" id="im_thr" min="10" max="245" value="${IMG.thr}"></div>
+        <div class="prow"><label>Инвертировать</label><input type="checkbox" id="im_inv"${IMG.inv ? ' checked' : ''}></div>
+        ${num('fat', 'Утолстить линии, мм', 0, 3, 0.1, '')}
+        ${num('smooth', 'Сглаживание (0–4)', 0, 4, 1, '')}
+      </div></div>`,
+    buttons:[{ label:'Отмена', action:closeModal }, { label:'Создать', primary:true, action:imgCreate }],
+    onOpen: body => {
+      const q = s => body.querySelector(s), view = q('#im_view');
+      let timer = 0;
+      const show = () => {
+        for (const el of body.querySelectorAll('.f-kbf, .f-kb, .f-k, .f-s')) {
+          const c = el.classList, t = IMG.type;
+          el.style.display = (t === 'key' && (c.contains('f-k') || c.contains('f-kb') || c.contains('f-kbf'))) || (t === 'badge' && (c.contains('f-kb') || c.contains('f-kbf'))) || (t === 'flat' && c.contains('f-kbf')) || (t === 'stencil' && c.contains('f-s')) ? '' : 'none';
+        }
+        const g = view.getContext('2d'); g.clearRect(0, 0, view.width, view.height);
+        q('#im_name').textContent = IMG.name;
+        if (!IMG.img) return;
+        const ink = imgInk(IMG.img, IMG, 300);
+        if (!ink) { q('#im_info').textContent = 'Не вижу рисунка: подвиньте «Порог» или включите «Инвертировать»'; return; }
+        const lay = imgLayout(ink, IMG), { W, H, base, art } = lay;
+        const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+        const tg = tmp.getContext('2d'), im = tg.createImageData(W, H);
+        let x0 = W, x1 = 0, y0 = H, y1 = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const i = y*W+x, j = ((H-1-y)*W+x)*4, a = art?.[i], b = base[i]; if (!a && !b) continue;
+          im.data.set(a ? [255,106,0,255] : [143,179,217,255], j);
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        tg.putImageData(im, 0, 0);
+        const k = Math.min(view.width / W, view.height / H);
+        g.drawImage(tmp, (view.width - W*k) / 2, (view.height - H*k) / 2, W*k, H*k);
+        const pieces = imgLabels(base, W, H).list.length;
+        q('#im_info').textContent = `Деталь ${r2(Math.round((x1-x0+1) * lay.mm * 10) / 10)} × ${r2(Math.round((y1-y0+1) * lay.mm * 10) / 10)} мм` +
+          (lay.islands ? ` · перемычек: ${lay.islands}` : '') + (pieces > 1 ? ` · отдельных кусков: ${pieces} — увеличьте «Поле» или «Утолстить линии»` : '');
+      };
+      const later = () => { clearTimeout(timer); timer = setTimeout(show, 120); };
+      for (const k of ['type','size','T','engr','H','shape','margin','hole','stT','stM','bridge','src','thr','inv','fat','smooth']) {
+        const el = q('#im_' + k);
+        el.oninput = el.onchange = () => {
+          if (el.type === 'checkbox') IMG[k] = el.checked;
+          else if (typeof IMG[k] === 'number') { const v = parseFloat(el.value); if (Number.isFinite(v)) IMG[k] = Math.min(+el.max || v, Math.max(+el.min || 0, v)); }
+          else IMG[k] = el.value;
+          later();
+        };
+      }
+      q('#im_pick').onclick = () => q('#im_file').click();
+      q('#im_file').onchange = e => {
+        const file = e.target.files[0]; if (!file) return;
+        const url = URL.createObjectURL(file), img = new Image();
+        img.onload = () => {
+          // перерисовываем в холст: у SVG своих пикселей может не быть
+          const iw = img.naturalWidth || 600, ih = img.naturalHeight || 600, k = 1200 / Math.max(iw, ih), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          IMG.img = c; IMG.name = file.name; URL.revokeObjectURL(url); show(); };
+        img.onerror = () => { URL.revokeObjectURL(url); toast('Не получилось открыть эту картинку'); };
+        img.src = url;
+      };
+      show();
+    } });
+}
+
 /* ======================= Подсказки для всех органов управления ======================= */
 // Ключ — подпись кнопки или пункта меню (без «…» на конце). Подсказка появляется при наведении мыши (title).
 const UI_TIPS = {
+  'Фигура из картинки':'Брелок, значок или трафарет из рисунка или логотипа',
+  'Фигура из картинки (брелок, значок, трафарет)':'Брелок, значок или трафарет из рисунка или логотипа',
   // группы панели
   'Перемещение':'Двигать, вращать и масштабировать выбранные фигуры, класть на стол, выравнивать',
   'Примитивы':'Готовые фигуры: куб, шар, цилиндр, конус и другие',
@@ -8597,7 +8931,7 @@ function ctxItems(e){
     { label:'Выделить всё', icon:'<path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/>', key:'Ctrl+A', action:() => selectAll() },
     hid && { label:`Показать скрытые (${hid})…`, icon:ICON.eye, action:() => showPick() },
     'sep',
-    { label:'Добавить фигуру', icon:PICON.box, sub:[...PRIM_MENU, { label:'Объёмный текст', icon:ICON.text, key:'T', action:() => startPlace('text') }] },
+    { label:'Добавить фигуру', icon:PICON.box, sub:[...PRIM_MENU, { label:'Объёмный текст', icon:ICON.text, key:'T', action:() => startPlace('text') }, { label:'Фигура из картинки…', icon:ICON.text, action:() => imgDialog() }] },
     { label:'Новый эскиз', icon:'<path d="M4 20l4-1 11-11-3-3L5 16z"/>', sub:[
       { label:'Прямоугольник', action:() => startSketch('rect') }, { label:'Окружность', action:() => startSketch('circle') }, { label:'Многоугольник', action:() => startSketch('poly') }] },
     'sep',
