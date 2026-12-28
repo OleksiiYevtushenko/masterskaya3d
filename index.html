@@ -229,8 +229,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 #mvPanel .mvl{display:flex;gap:6px;margin-top:4px}
 #mvPanel .mvs,#mvPanel .mvm{color:var(--muted);font-size:11px;margin-top:3px}
 #mvPanel #mvNotes div{margin-top:4px}
+#mvPanel .pmmsg{display:block;width:100%;height:auto;white-space:normal;text-align:left;margin-top:4px;padding:4px 8px}#mvPanel .pmmsg.bad{color:#ff8a80}#mvPanel .pmmsg.near{color:#ffb75e}
+#mvPanel #pmNow{margin-top:8px}#mvPanel .pmh{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}#mvPanel #pmSel .mvrow{flex-wrap:wrap;gap:4px}#mvPanel .pmn input{width:56px;margin-left:4px}
 #mvPanel .mvhit{display:block;white-space:normal;width:100%;height:auto;text-align:left;margin-top:4px;padding:4px 8px}
 @media (max-width:640px){#mvPanel{top:auto;bottom:8px;left:8px;right:auto;width:calc(100vw - 16px);box-sizing:border-box;max-height:46%}}
+.imgbox.pb>div:first-child{flex:2 1 360px}.imgbox.pb>div:last-child{flex:1 1 270px}.imgbox.pb canvas{max-width:100%;aspect-ratio:4/3;touch-action:none;cursor:crosshair;background:#14161a;outline:none}#pb_file{width:100%;flex:1}.pbbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.imgbox.pb .cstabs{flex-wrap:wrap}
 #props h4 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sw.glass{background:linear-gradient(135deg,#ffffff55,#9fd4ff33 45%,#ffffff22 55%,#c9e8ff66);border-color:#9fd4ff}
 .nbtn.has::after{content:attr(data-count);position:absolute;right:1px;top:1px;min-width:13px;height:13px;border-radius:7px;background:#e0483e;color:#fff;font-size:9px;line-height:13px;text-align:center;padding:0 2px}
@@ -644,7 +647,7 @@ const TOOLS = [
   {name:'Построение', icon:'construct', items:[
     {label:'Выдавливание', icon:ICON.construct, key:'E', action:() => startBuild('extrude')},
     {label:'Вращение эскиза', icon:PICON.revolve, action:() => startBuild('revolve')},
-    'sep', {label:'Ручки для крутилок…', icon:ICON.construct, action:() => knobDialog()}, {label:'Ножки и подставки…', icon:ICON.construct, action:() => feetDialog()}, {label:'Держатели батареек…', icon:ICON.construct, action:() => batteryDialog()}, {label:'Корпус для электроники…', icon:ICON.construct, action:() => caseDialog()}, {label:'Коробка с крышкой…', icon:ICON.construct, action:() => cbDialog()}, {label:'Петля или защёлка…', icon:ICON.construct, action:() => cbPartDialog()}]},
+    'sep', {label:'Ручки для крутилок…', icon:ICON.construct, action:() => knobDialog()}, {label:'Ножки и подставки…', icon:ICON.construct, action:() => feetDialog()}, {label:'Держатели батареек…', icon:ICON.construct, action:() => batteryDialog()}, {label:'Плата по фото…', icon:ICON.construct, action:() => boardDialog()}, {label:'Катушка: расчёт и каркас…', icon:ICON.construct, action:() => coilDialog()}, {label:'Окна под детали', icon:ICON.construct, action:() => windowsOp()}, {label:'Примерка деталей', icon:ICON.construct, action:() => fittingStart()}, {label:'Детали антенн…', icon:ICON.construct, action:() => antennaDialog()}, {label:'Корпус для электроники…', icon:ICON.construct, action:() => caseDialog()}, {label:'Коробка с крышкой…', icon:ICON.construct, action:() => cbDialog()}, {label:'Петля или защёлка…', icon:ICON.construct, action:() => cbPartDialog()}]},
   {name:'Изменение', icon:'modify', items:[
     {label:'Вытянуть (Press/Pull)', icon:'<path d="M5 14h14v6H5zM12 3v9M8 7l4-4 4 4"/>', action:() => startFaceOp('press')},
     {label:'Сдвинуть (Tweak)', icon:'<path d="M4 18l6-12 10 4-8 10zM14 4l6 2"/>', action:() => startFaceOp('tweak')},
@@ -710,6 +713,11 @@ const TOOLS = [
     {label:'Ручки для крутилок…', action:() => knobDialog()},
     {label:'Ножки и подставки…', action:() => feetDialog()},
     {label:'Держатели батареек…', action:() => batteryDialog()},
+    {label:'Плата по фото…', action:() => boardDialog()},
+    {label:'Катушка: расчёт и каркас…', action:() => coilDialog()},
+    {label:'Окна под детали', action:() => windowsOp()},
+    {label:'Примерка деталей', action:() => fittingStart()},
+    {label:'Детали антенн…', action:() => antennaDialog()},
     {label:'Корпус для электроники…', action:() => caseDialog()},
     {label:'Коробка с крышкой…', action:() => cbDialog()},
     {label:'Петля или защёлка…', action:() => cbPartDialog()},
@@ -1044,6 +1052,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Enter' && combine && e.target.tagName !== 'BUTTON') { e.preventDefault(); execCombine(); return; }
   if (e.key === 'Enter' && buildOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); execBuild(); return; }
   if (e.key === 'Enter' && arrayOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); execArray(); return; }
+  if (PM && (e.key === 'Delete' || e.key === 'Backspace') && e.target.tagName !== 'INPUT') { e.preventDefault(); if (PM.sel) pmRemove(PM.sel); return; }
+  if (e.key === 'Enter' && winOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); wnApply(); return; }
   if (e.key === 'Enter' && holeOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); holeApply(); return; }
   if (e.key === 'Enter' && faceOp && e.target.tagName !== 'BUTTON') { e.preventDefault(); applyFaceOp(); return; }
   if (e.key === 'F1') { e.preventDefault(); showHelp(); return; }
@@ -2492,7 +2502,7 @@ const hist = { stack:[], idx:-1 };
 const undoBtn = document.getElementById('undoBtn'), redoBtn = document.getElementById('redoBtn');
 const selIds = () => selection.map(o => o.userData.id);
 function commit(){
-  mvStop();
+  mvStop(); fittingStop();
   try { envSync(); } catch (_) {}      // металлу нужны отражения, иначе он чёрный
   const items = JSON.stringify(objects.children.map(serializeItem));
   const cur = hist.stack[hist.idx];
@@ -2539,9 +2549,9 @@ function makeGhost(type){
   return g;
 }
 // режимы: установка фигуры, привязка граней, комбинирование, эскиз, выдавливание/вращение
-const anyMode = () => !!(tubing || placing || snapFace || combine || sketching || buildOp || faceOp || holeOp || (step8Ready && (arrayOp || measuring)));
+const anyMode = () => !!(PM || winOp || tubing || placing || snapFace || combine || sketching || buildOp || faceOp || holeOp || (step8Ready && (arrayOp || measuring)));
 let tubing = null;
-function cancelModes(){ mvStop(); cancelHoleOp(); cancelTube(); cancelPlace(); cancelSnapFace(); cancelCombine(); cancelSketch(); cancelBuild(); if (step8Ready) { cancelArray(); cancelMeasure(); cancelFaceOp(); } }
+function cancelModes(){ mvStop(); fittingStop(); cancelWin(); cancelHoleOp(); cancelTube(); cancelPlace(); cancelSnapFace(); cancelCombine(); cancelSketch(); cancelBuild(); if (step8Ready) { cancelArray(); cancelMeasure(); cancelFaceOp(); } }
 function startPlace(type){
   cancelModes(); select(null);
   if (navMode !== 'select') setNavMode(navMode);
@@ -4745,7 +4755,7 @@ const HELP = [
                ['Ctrl+A', 'Выделить всё'], ['Ctrl+H · Ctrl+Shift+H', 'Скрыть выбранное · показать все'], ['Alt (удерживать)', 'Без привязки к сетке']]],
   ['Грани и рёбра', [['Щелчок по выбранной фигуре', 'Выбрать грань, ребро или вершину'], ['Ctrl + щелчок', 'Добавить ещё грань / ребро'],
                      ['Меню внизу', 'Вытянуть, Сдвинуть, Оболочка, Скругление, Фаска'], ['Enter или щелчок мимо', 'Применить'], ['Esc', 'Отменить / снять выделение']]],
-  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Выделить → «Удалить» (Del)', 'Точка, ребро, грань, отверстие, выступ, двойная стенка'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['Текст → «Фигура из картинки»', 'Брелок, значок, трафарет из рисунка или логотипа'], ['Текст → «Литофания из фото»', 'Пластина, абажур: фото видно на просвет'], ['Построение → «Коробка с крышкой»', 'Коробка по размерам; бортик, защёлки или петля'], ['Построение → «Корпус для электроники»', 'Платы, разъёмы, приборная панель; для своей формы сначала выберите эскиз'], ['Механика → «Шкивы и ролики»', 'GT2, HTD, T5, клиновые шкивы, ролики, колёса V-slot'], ['Построение → «Ножки и подставки»', 'Выберите поделку — ножки сами встанут под неё'], ['Построение → «Ручки для крутилок»', 'Ручка на вал и шкала с делениями'], ['Механика → «Крепления моторов»', 'NEMA14/17/23, SG90, MG996R и свой мотор'], ['«Каталог» на панели', 'Все конструкторы с картинками и поиском'], ['T', 'Объёмный текст'], ['Построение → Держатели батареек', 'Отсеки под AA, AAA, 18650, «крону»'], ['Механика → Движение', 'Крутить шестерни и шкивы и искать, что цепляется'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
+  ['Построение', [['Цифры при рисовании', 'Задать размер эскиза в мм: Tab — следующее поле, Enter — готово'], ['Грань → «Отверстия»', 'Круг, квадрат, шестигранник, паз, зенковка, резьба М3–М12'], ['Грань → «Надпись»', 'Выдавить или вдавить текст на плоской грани'], ['Выделить → «Удалить» (Del)', 'Точка, ребро, грань, отверстие, выступ, двойная стенка'], ['Щелчок по краю, потом ещё раз', 'Сначала выбирается всё ребро (овал), второй щелчок — точка на нём'], ['Текст → «Фигура из картинки»', 'Брелок, значок, трафарет из рисунка или логотипа'], ['Текст → «Литофания из фото»', 'Пластина, абажур: фото видно на просвет'], ['Построение → «Коробка с крышкой»', 'Коробка по размерам; бортик, защёлки или петля'], ['Построение → «Корпус для электроники»', 'Платы, разъёмы, приборная панель; для своей формы сначала выберите эскиз'], ['Механика → «Шкивы и ролики»', 'GT2, HTD, T5, клиновые шкивы, ролики, колёса V-slot'], ['Построение → «Ножки и подставки»', 'Выберите поделку — ножки сами встанут под неё'], ['Построение → «Ручки для крутилок»', 'Ручка на вал и шкала с делениями'], ['Механика → «Крепления моторов»', 'NEMA14/17/23, SG90, MG996R и свой мотор'], ['«Каталог» на панели', 'Все конструкторы с картинками и поиском'], ['T', 'Объёмный текст'], ['Построение → Детали антенн', 'Диполь, изоляторы, балун, ферритовые кольца'], ['Построение → Примерка деталей', 'Модели деталей в корпусе и проверка, что ничего не упирается'], ['Построение → Окна под детали', 'Вырезы под дисплеи, ручки, разъёмы щелчком по стенке'], ['Построение → Катушка', 'Расчёт индуктивности и каркас с канавками'], ['Построение → Плата по фото', 'Стойки под свою плату по снимку'], ['Построение → Держатели батареек', 'Отсеки под AA, AAA, 18650, «крону»'], ['Механика → Движение', 'Крутить шестерни и шкивы и искать, что цепляется'], ['E', 'Выдавить эскиз'], ['Ctrl+U · Ctrl+K · Ctrl+I', 'Объединение · вычитание · пересечение']]],
   ['Файлы', [['Ctrl+S', 'Сохранить проект'], ['Ctrl+O', 'Открыть проект или STL'], ['Ctrl+E', 'Экспорт STL'], ['Ctrl+P', 'Печать на принтер'], ['Ctrl+Shift+P', 'Печать на 3D-принтер'], ['Ctrl+Z · Ctrl+Y', 'Отменить · повторить']]],
   ['Прочее', [['Правый щелчок', 'Контекстное меню (тянуть — вращать вид)'], ['F2', 'Переименовать'], ['Esc', 'Отменить операцию или снять выделение'], ['Ctrl+,', 'Настройки'], ['F1', 'Эта справка']]]
 ];
@@ -9949,6 +9959,11 @@ const CATALOG = [
   ["Приборы и радио", [
     { id:'case', n:"Корпус для электроники", d:"Платы, разъёмы, приборная панель", go:() => caseDialog() },
     { id:'knob', n:"Ручки для крутилок", d:"Ручка на вал и шкала вокруг", go:() => knobDialog() },
+    { id:'fitting', n:"Примерка деталей", d:"Всё ли помещается в корпус", go:() => fittingStart() },
+    { id:'windows', n:"Окна под детали", d:"Щелчок по стенке — вырез готов", go:() => windowsOp() },
+    { id:'antenna', n:"Антенны", d:"Диполь, изоляторы, балун, кольца", go:() => antennaDialog() },
+    { id:'coil', n:"Катушки", d:"Расчёт витков и каркас", go:() => coilDialog() },
+    { id:'board', n:"Плата по фото", d:"Стойки точно под вашу плату", go:() => boardDialog() },
     { id:'batt', n:"Держатели батареек", d:"AA, AAA, 18650, крона", go:() => batteryDialog() },
     { id:'feet', n:"Ножки и подставки", d:"Под прибор или поделку, держатели", go:() => feetDialog() },
   ]],
@@ -9981,6 +9996,11 @@ const CATALOG = [
 ];
 // картинки — снимки настоящих деталей из этих конструкторов
 const CAT_PICS = {
+  antenna:'data:image/webp;base64,UklGRpgMAABXRUJQVlA4WAoAAAAwAAAA7wAAswAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZBTFBIgQMAAAEnIBBI4WYXERGDxNp24zYSFRewFrAW4JgqwBbRf0+yCBAEPpLZJ6L/DgQgjRvMurCaZLngD8PPQ/z3H6c572PiRUTTIQUE1ZF30XCvsabvw/G6UncdibMQug7Hxa6D8XBdFwZF1/BiRSxUXSd03lO5pghc33UQrj3boNwklq4huVEcALlZ4HE7JDhuCDhuR+C4IVC5hXjAcUOE5Tc0bgk0bogjGDcFGLfEBoybAoub4gOL2wKL2wKK22KE44b2C8VD4rxPz5CYyT7QWoWz36cHUAYM/zC1QShElMn7Cuu+wjaDkUiXTBS9cshE+jJ3X6BEY/dFIjFdcGuficM9MoP6wgYH9i1x4JGJ4kf2mWHxfkT1wcMA5IP2P6LAoxxwdNIhC+LHFS5ZQIg3bmHFXi8B/NcLt68f9j4MYEhuADAGL2wA4NYsliEVEQDGYCtS23NmSACwP8O7SyYaEQzJ6yzFMqQEYbvnXUxc1tPJKp+W3gdzhnOqD2gxk0aAIyztGK8YSSOSRO3pkOpGJURLaW4Poo9lDFYxsNyTe2Jr12ga613vPtjVFXBWqNbqER1Pu/oPPQwqB19lVGzcTFf2lzJ2UWwb0XS6Gl0pZ0eYVdN4CjM5l94GyRNaSx/zgV8pVNl6NSYiich6UTRXSnEKHfHs3D5W6fIHT1voW0Z+2wqiYJZOGeZ/Lt4XMw+0EURd0i8kO/SATbgu6WeULM6Alz0wXTq9FVIJrZhiiCWzn0UqlKdGYR6Zbo/x1aLOlYFoKvJiVqjeNBZgux5wFHATOM6KR+vNiW+mLGGLOfhHmolmFeSzy8ujneg9xnTXQLOV60tRKh2jNY+ruHdrpnRlZJ1rmyHCGElU3xWCFrecW0rECWnrqhUVNrLloFpr8FYRNpN6J8ULI9Me+Ep2dY7a0FIGmDHyJbEFVc2rkjFE8I1sPiKh0WwztBLxIVzU5s88BRgKWstJAEhUFmi9XgHJl4RGX4I+Y6LyQWFF9/LqB8DbkgWJFi714oPC9QKGaMgH9pHXAAkagZAuzW4VUXqHIGNgaFi8XIhoX1oAbqgLUTaAX+ggygbwCxXklsAv+jAO0ajkgrEotkqKYjx1cexIpbtXXE9qQRRneHxq63kY8L86tQpaOzp6wf9JxRcrilF0Q0QpU/sTpoxMMNeJ35ZPpLhzM6DLoAhwpT7nTPk6/NEWAwBWUDggIAcAABAyAJ0BKvAAtAA+bTaXR6QjIiEmlTnwgA2JZW7hc0DwXz2Ynxsbg93dLbvqA2znmN88n0ff6nfEd5y/vuC4/IBcuxtdud0umvq5h5jwpfwxB4VM8dymeO5TPHcpnjuUzx3KPfFrNx0BlIWiMBba9CnQnBmVgHjuUzxi2t+X3G/mKScq6tVOweSRJEsMyhLg4S7K3mrGYfEIhX4gTq1j5YqtYMzV8HIKrDLJ9YpsRGuMxW1icpnjLpqiyMl9BbRlkc8bBdrW3Jobi64uQeZbaFg3Ujmh8HU5kP95iSxG8BQbDzaXJYUPvpweWCQTAOVyjrG48kYiASKD7VyRWPlW1ni3PIJgevtCu9L8vu864UsgJse93w/KicxJfz2h1uY2FL56YTQ2cZJNjXKFciwlfjg0mYa2q6UQahXffKjegEajRAY9LLy6RgmZVtK3gVuoIA3K4vb7OKbKZ3bSG0Fy/asNYC6Gk+Zm0QKPoVKNZeB15xUYPiSdhWsqVM8Zc9/1TfMrPCWg4IkKfECUaWGtUzblD4TzKSYa2gAA/v+VogAAALTozTRoYydPJva+sW9P1RSjR6C1Dc1zBCRTWDvWm/jh6SkgTIUwrHf2craWNyxY5EuhRh4CXjagVbD9/gcXx+aTTspmp62+o42/xi2Zdfj40MOp7/9JmqVjP34cO/J+TfShCQPQtIRwM4/mQPkycpFuX9FFr1QxN87uu8ZMdZRYSGuTCUMYyKDV+mU45ZEIvPkbFpB1bgnX83j15Y2hDm9gOdIiaROenBaIORVbC4MVWoZevFxegWjP01OzOYJ91pOL62z5wuARSkmNmCAQz+VBq2MNk8dkou1/dBhYm74FbP/xsL87QF+PtId+HzxqQ8sOpwvoMMH3O9oDd3ObSTFx12XFwAGxAPjchLHOLiL2Bu/wPt1nEVaEDCigvvju3DpaxQWNHOu8AmlOo/Jwt43AtvYzDvXsLyTrGpB6l9iJlsgl6USCHR0yBZroyweo6LhE0ljPx1U5Kpkg9X7r3LOynF6BL5kYOAvmwSTwMG0qesEU4e6dKDUVqYeIE2lXlxCdYjkzfDVCKyRdveaMa5eaf+gaZWZJ1IMUaqGw72WHW3VhuQP/RgMA6DH3+gmiLoPn79jUQVIv991KV6FAzrbvdCMDkGRGw49ptgKQsEGk94pb7If2DugisFayF1Sdb9xdOHEkVVhRfaq/qj0g8Mg5QBEWbZjk50K+N3bRzI1Ku1kwRj+srMA9+cEZQ+kCW3I6KyD33oTTmXxeZLmtQs3iw/OeMjYpP0EP3X4NHA9fCPa4+NojA3SYJ7s1+Igje8WZonsu4mHcsNdP8gXVXn71Ab1eFLKjpuO31lJ38Y31O2rFd3VxnsIby74tJ7Ky4Mr7eM0X5H31BU+aC1DXJkf8Nt9TBRLScTL9+sUkIxlF/Eht/820sGiKZdJmvpV48uYjQQNww8OIN0+BjmVvQfpGGEpP2TdNHRZ2aWagRudOMsfj/tc1o6AdA/oh8el9LT98zO5s1uedYo+RYLOLRO2SpPlGDr/TrF/f+4UBO4KRjmBjtYHkQ35kpTRn7Pd8TmY0vVDycNeBCtHWLzoBGrtvd99dxnOHRLgyBV5m6sDYhHuvFXhPANui0PmFvivsDsJe470RPq3X2/YwtqRZ5tVoR3LeaQ5qIYZ+1f1xyg9UDwOjLMG0zRNj1yFi9VVkZrDH4dEU2Jmy0K0M9YoGgndZSrA0vFDuiI+RiDsx0J5LaK/me0+h9pj5IMbUfho3A6yC5QOCHGY44btrlZnMFXF2ua3WxNJR33L84ga/5HWDlCENtnj+wDxrig4ygIKzrBW1wf+5H0ilMBiQ+ONWV4H/LGKyu48+4L8ZOCpqqAE2Chf1e6ACKKSmdG0FwDSfAraOCm+gqSUpeIt1mO+LwxvYmQYIh8DPXTXN9iaqJDNkAyrCn9FxfrVo82bCllDJV4yd+2nx1WSnf+6xZ8ecBwwOWvm3YXckY+reKCdAzyHFPkNcb24rj6JnbWEWjf+NdfMp4LDpwry7k5OKS8m9OYQGam/iAAa7/UtttkBmh7tT61LPB4ziH9FxXJPpN7NtwPGCIDkaV8/hKvQg7SkE9Jx0hTOuYBei1/lqL1g2EETM4gP+1AA2Z6BLEjEIoBsqni3iUbQIXZ3m/Ha8O9Cexr7j31CssXsNq2ZmOnha4NCK5H/t/l7MQ9cM5RQKPzSWtJKL4yRNrLPu3ej/gUBWvGmTivaKtswo6U3RkZ06cM+lHGmNYhnQPmJ9/82hZJzQ5t+i+34e+aenej78cBLlpB2z8yyOzDb7+mOsRdAEAoIDX4ohapi2reweCQ05Ki8jR1T1uVg9HRHm9lBHo90c/7kkrQwjP2aXMzb4OrLxUsWap+Hx8xgEjt/8MaMxZbibP7uGp+Xoo7V3F0AAAAAAAA==',
+  fitting:'data:image/webp;base64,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',
+  windows:'data:image/webp;base64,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',
+  coil:'data:image/webp;base64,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',
+  board:'data:image/webp;base64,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',
   batt:'data:image/webp;base64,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',
   motion:'data:image/webp;base64,UklGRpwOAABXRUJQVlA4WAoAAAAwAAAA7wAAswAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZBTFBIpwIAAAEnIBBI4WYXERGDxNi247Z5BFUAaLEAWEEBlIUCTOD23xRJmMtH9mQi+j8B+m/4odsYGjNzW5uIbSnEtQxN8YBbeMA14dGtBOC2mGreTJsZVyYgLmbgtvIkWlbALT4BFgUYFwEwLlY4ybOV7cPtE2hA3OqlsDW3gK37MDy3ShPcxvYoeawKydXc3jNfTG9TTSjOkgyu4sBFgGQJgDtHAOiMSd0pskWMZ5gwKSlw8F3FJh4c/g2jzvtzxl9nuFrh3l3iAd21JiC9nS8UYLzWzNKVkwWW0YJ0spTtuOhpMl2bPNzaNEFs0wy0Jce1AriVgGvBBPErAWIj6BcAvSRfGpLqZhqCqyo1M1CulIB40K3GU1Ow8KAo+cVdmmo8JrpjCJnVdJ9rQgu+/JMp87ofET4KRnmAuF/AzB3CgvteAfN47ZQbYP/Ps3RvFfTNuv1wjT96H40KmUbN/N6UXo1yki8ncPakQQr5BL09kApnHC066S82X1ol/2yVfLPCz6vbD1ffqPRQo5x+Fnzsk4p9cdonesu0iNpLk2UfvB7aT8OrmLW+n6TwM8q/1tIjtyVKfnGXgjndMaOkRf8F2aBjXI1yTQbK1eIxSVWfNcv5SlGHLlydL40IEFWn0AhfolYz0C30xLVAXjXa07DtALFNHvo2KdM1au/WpXKuVOxwJ8NbMC2cOHnnCzBeS4VHp/PJPwvdxbyW55PUycRLGPmj9u24h1FJz6Ocsk2jVA6SJpOSzqBskTuHL8YUcDqHfLHF41RxG15fiW+hQr44GbzSS591o1Rl9Eq3cR+G9w01IWqjl8LW3AK3T2hA1FYn+S1l+1ydKrxxmajlBCRJysBtoSfRMr1rNQDj4hPoV/SuFnrALQLQrTWykLSaQU3N9GuB1BYN2hz0n+wAVlA4IP4JAABwPQCdASrwALQAPm00lkekP6IhJzM6c/ANiU3cLaIdcsv7N27WRPHfmB7TVjft39O/X/FNHL7Rv5f9m9Yf+w9oP0U/AB+oHTh8wH7Bfth7tP+d/ar3b+gB/Yf9v6tH91///uO+gB+4npu/uJ8GH9b/83ph9QB//+Ji/t30geXXzHXQC6MO5XRiv7wOZ8lLlymSqt7w2k/On3mH/lfNDaNS5V88hkpTKQEvGvWZqA8vIy7qdvl6SFLNQjZf4R4dHxmuzpOn3wfrK+6/0GYyZN3o9QTRnFPibssZOzz+jGr97uCQtSols3lRdwrgK1OqghVGxcWb+JuNZxGOG4j0laDDO/k5ioIRoAFCNuKywCZH2lUYsjR02ymL9fb5h7ZHBP5eFjJi6QxJMzPnM99Fe8gXoAaS9+8WMEZry3KYR9kB6fMiYColq/jgRRLAT+RvgRnTIchluiM3z6GQPoItVFaPHsZ7DUdVfG6Lh6QLac8RF0loMDzEZe/eUftXoeefejWbDWTkrejmIjNl1SiezNX8nKyt7+NLkc+e3YTAeyAc/KtWkb8z4XHUvGVEPI0JfKvnqXetoSYkT5L66yZ5Wh6f1PeSJjggRAxkovFuGkgQlXRe+e+4XB3gtt15xEsxlmCd8lLlyIEEODFZKq3vDaT88hjIAAD+/v5wAADru2Qv2AODeSrgWviqSZlRtUL5O+KWr22UiNzm+CB8813TqOkvbmM5c+TJKVz741eOj8wPdhu93skqIHi8NIceEhx0LmUzOPAnRgW0mjqD+kO48spjSXz+dXkx8gfNbIekQu3vDaAmZKyZYgs7HLY/cFPL/H0iAvhBsB8eG2wHoBzBEm6OcqpOZDeRDw/FBQamgNfC7sHIGnjhwrezdeYTyFX0n1bcvFOKOiAsKK15MH511i0DybCu7ULh+Uz7/ar84z9mc5TreGOfhpgoGrLMdcM0IMOYoyP+NqVUSJYTZwZI44ZXwoub/L8AhjGdWA5RpTK36GXJ4hHC+K1nkgYaqB7LMcID5giPl75VFGivYSuJiO2mUWX1MAKhHBx4Q5P2ZvOzciU0fgLMQdN1FRcdgZvKD6l9Px8Iud0KSeESKArG3ojm5DVj/b1xWd1VSGF4UsqcXs8fRpSMlAefBgmJ25hVoL6UxzKzD3uQ4y9aVEp4NcuD8ncfBBta5mFoGpRYBNgXhLKOvi/41JSX95fJx1J/vfno1lrU1rgzwq7eQAZN7LFuADFpqu1AN3szOK4txRLHJCz23XQ+1wYYJ56PpV+rEOuONNfNtcJzAXwj0MvPPqebcXDHLJGcdO3uqS/JIAjEy0Vyl32GTnlvh9ZQU+IGcABxOACtsdeJrHBFQE9Z90Qy1L3XeoHs4w34OLN3hplH4IdlccYOq1GN+Si1qLI1lJJGy0y1MYAe7CgbPJHl/5gC3nF9LQN5iJdf+pmYsdFnKewQLpocwwcc5QtQJOfX93gd1AJ1u58uyP/hRa3+BZhQdkaQYAgkAdnoR1INjoNRtUH+2qjl15NjBeECgVxuUtQBjJ16rWUNE8+8EUYVOlkgX6KmSFNQF6ITNKiZRc5FwctCoHqS+3cUPUqYTvNjNICTBz/hXlmUQ+WQtwFR1Hp5N3Hl+2xJiQGWTNgkHFlgxUOCGtkc5bOU+kaG38cvAHMu02lhsTEryqQ9zAm3HkASMSuR7oqeOJdYMbQ0Lj2A/PnMYxic04hcEqEahjpFU73Mn3LrpQZG/XpqvEin2+o/GgmwfY/WeeS+aYo4WB8NpN88bJYUbNiqmBt+x1t2RRGPV7NcxEP0JnNbxVvrEOodjGswr0QDHXDajiGxq+WWzim0ZmdEidar1Z88o64K0RBJECOgahTQXtkrMwXyktFd3QF8EwrBjWG1f4yl/vRd+MVjYRlpPAShjzpa0JbozIVNUrTuj050jcvBl85Cn1AyJPEWsQvUB+RuU/PU0DTZXPX/gi/8IymNLo8RPCUEiyUUoyfdbFMv92rvJivQAW01KFMpvf+8PNjQUc8qHyQEnhfBr/g4BPeGbx/nxdD96t8kw5KY/RYKHrgyV4qCoRBG9hiT9XbFNrYOmiDAeHW134CBXrU38A88pUf6pa03rxUxV3F3wgM8CuR4xK+3gJMRGmMPKKFAbrPftAwu3hV14Y8rzc/a3JL9o+1EcPxoQGywmkcWTuiL9FXjw57wTjDCO/iIkK6h9/4k6+l01jGy2rlc6mV2XauFdO1k8/Jl1vwg4Ha9F7nL0AXJSPKULmmrjYhSiu4zbbd0mHBg4i88PiqizWc97f3WbU7ANjFvJBrQ6/Lzjz597TjzGiw9QNxV5xljxHVSJxjxlDshPQN4f5VPw4CNn7TLKZ502yZ1V30tFpjTFnuMN/vZW0/RTFpLZ43zvQ8NisC91kqfL3sY+c5eUufszI1HmDhYHIQ6ayW/xAoBLWfXE7jVcbQtScq2x3SxLBgFbPKJ0CbQVmX6AdMxIWqhthO8Cg3YuekMGjZGmFTbARgs3Z5EJ9RTngJVmjPKTsToD8OrWm2fC+1687LcF7FOj/fdZACwkC+B5ldbsQ59vHIVoBGX3N0hrd/bIsYyBHatoJrZ81TNkY+2kdq/DG+pzOdpGYMMYOfufylDCNH+XLyjTlI19PyD9VW+pfmT7pQoa492lA/GbVnFKusgmaViLqDPZrjb6OOnjR8mx5FZ1GCXF3PtZvOI8p8B6E3L4OffQbIsAFvskblWgk5jJgQdtNO1Hq+YV5rNSHn3gK5slCEtYoQdACtE7jRCBAOXM7KsPJcSCvQFUKNe10yrjeKTrxQaVMrN5OVJyY/zSmfiTah+pHP9VKO97uNhgAB5Zs8jzU21ixghNQIDxXoAowPwQm5E9r9/h+2EfxUidMVWBglB94UaQcsVBFz3brmdLXDfpep1a/tYTo94u3NnbY0kcbTZiGOKH/iz+JawvbvFRiyiCtl0mGSErpY3wXiP7m4LaiYUfy1DDitqMjnynyrJmvjrZu6IklRiY4EVqUqQcfZv5nQbV1nt+udG5E0hA3ATutaectzESArSaV0aAYWPK6S0EakPwHHr0VJFVu7xwAKqnICKUIqwqqhZsmjdeoBkt1zkEzplJye34Z2oHkV4Y8FeJB8KZW6IXVLMsEpjVzgaad1ZwC84sjG7XoiInWfW6em+JGJz7E4v6uivR9Y22Qb+UcxDeZ3+7M4e0C2XLs/A4bhALeVgu0ABIH2udrZeK8s8bSpSvnE3Cu1y02TCN3uIsHvFuM2jR7YbS0JItzoNeZ34XIaTaGTPZAO7LtJCnbdH+/AoYmUVoplg7NyIYWikci/QoM84cjP1hA9Irz3W2fS86O5UhHV96vafyID3VDzXUjhrEVxd2t208XcsJCHXUuGFxSW/pUJdPMYKYAAAAAAAAAAAAA==',
   case:'data:image/webp;base64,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',
@@ -10589,6 +10609,1270 @@ function batteryDialog(){
     } });
 }
 
+/* ======================= Плата по фото: масштаб, отверстия, стойки ======================= */
+const PB_SCREW = { m2:{ n:'М2', d:2, tap:1.7, ins:3.2, od:4.8 }, m25:{ n:'М2,5', d:2.5, tap:2.1, ins:3.5, od:5.6 }, m3:{ n:'М3', d:3, tap:2.5, ins:4.2, od:6.5 } };
+const PB_DEF = { mode:'ruler', rulerMM:50, W:70, H:50, screw:'m3', fix:'tap', sh:6, out:'plate', margin:3, ears:true, snap:true, align:true, name:'Моя плата' };
+let PB = { ...PB_DEF, img:null, ruler:[], corners:[], holes:[], loaded:null };
+try { Object.assign(PB, JSON.parse(localStorage.getItem('m3d.pbopt') || '{}') || {}); } catch (_) {}
+let PB_SAVED = [];
+try { const a = JSON.parse(localStorage.getItem('m3d.pcbs') || '[]'); if (Array.isArray(a)) PB_SAVED = a.filter(b => b && b.name && Array.isArray(b.holes)); } catch (_) {}
+const pbPilot = o => PB_SCREW[o.screw][o.fix === 'insert' ? 'ins' : 'tap'];
+function pbRegister(){                                 // сохранённые платы видны и в конструкторе корпуса
+  for (const k of Object.keys(CS_BOARDS)) if (k.startsWith('my_')) delete CS_BOARDS[k];
+  for (const b of PB_SAVED) CS_BOARDS['my_' + b.name] = { n:b.name, L:b.W, W:b.H, d:b.d || 2.5, holes:b.holes, ports:[] };
+}
+pbRegister();
+// перспектива: 4 точки на фото → прямоугольник w × h (мм), v — вниз
+function pbHomography(src, w, h){
+  const dst = [[0, 0], [w, 0], [w, h], [0, h]], M = [];
+  src.forEach((p, i) => { const [x, y] = p, [u, v] = dst[i]; M.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]); });
+  for (let c = 0; c < 8; c++) {
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; if (Math.abs(M[c][c]) < 1e-10) return null;
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 9; k++) M[r][k] -= f * M[c][k]; }
+  }
+  const a = M.map((r, i) => r[8] / r[i]);
+  return ([x, y]) => { const z = a[6] * x + a[7] * y + 1; return [(a[0] * x + a[1] * y + a[2]) / z, (a[3] * x + a[4] * y + a[5]) / z]; };
+}
+const pbDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function pbSortCorners(c){                             // порядок: левый верхний, правый верхний, правый нижний, левый нижний
+  const m = [c.reduce((s, p) => s + p[0], 0) / 4, c.reduce((s, p) => s + p[1], 0) / 4];
+  const a = c.slice().sort((p, q) => Math.atan2(p[1] - m[1], p[0] - m[0]) - Math.atan2(q[1] - m[1], q[0] - m[0]));
+  let k = 0; a.forEach((p, i) => { if (p[0] + p[1] < a[k][0] + a[k][1]) k = i; });
+  return [0, 1, 2, 3].map(i => a[(k + i) % 4]);
+}
+function pbAlign(holes, tol = 0.6){                    // почти одинаковые координаты делаем одинаковыми
+  for (const k of [0, 1]) {
+    const order = holes.map((h, i) => i).sort((i, j) => holes[i][k] - holes[j][k]);
+    let g = [];
+    const flush = () => { if (g.length > 1) { const m = g.reduce((s, i) => s + holes[i][k], 0) / g.length; g.forEach(i => holes[i][k] = m); } g = []; };
+    for (const i of order) { if (g.length && holes[i][k] - holes[g[0]][k] > tol) flush(); g.push(i); }
+    flush();
+  }
+}
+function pbResult(o){                                  // → { W, H, holes:[[u,v]] } в миллиметрах, (0,0) — левый нижний угол
+  if (o.loaded) return { W:o.loaded.W, H:o.loaded.H, holes:o.loaded.holes };
+  if (!o.img) return { err:'Загрузите фото платы или выберите сохранённую' };
+  let map, W, H, corners = null;
+  if (o.mode === 'corners') {
+    if (o.corners.length < 4) return { err:`Щёлкните по 4 углам платы (отмечено ${o.corners.length})` };
+    if (!(o.W >= 5 && o.W <= 400 && o.H >= 5 && o.H <= 400)) return { err:'Размеры платы — от 5 до 400 мм' };
+    const f = pbHomography(pbSortCorners(o.corners), o.W, o.H); if (!f) return { err:'Углы стоят на одной линии — переставьте' };
+    W = o.W; H = o.H; map = p => { const [u, v] = f(p); return [u, H - v]; };
+  } else {
+    if (o.ruler.length < 2) return { err:'Отметьте на линейке две точки (масштаб)' };
+    const d = pbDist(o.ruler[0], o.ruler[1]);
+    if (d < 20) return { err:'Точки на линейке слишком близко — возьмите отрезок подлиннее' };
+    if (!(o.rulerMM >= 1 && o.rulerMM <= 500)) return { err:'Укажите, сколько миллиметров между точками' };
+    const s = o.rulerMM / d;
+    let ang = 0;
+    if (o.corners.length === 4) { const c = pbSortCorners(o.corners); ang = Math.atan2(c[1][1] - c[0][1] + c[2][1] - c[3][1], c[1][0] - c[0][0] + c[2][0] - c[3][0]); }
+    const rot = ([x, y]) => [(x * Math.cos(ang) + y * Math.sin(ang)) * s, -(-x * Math.sin(ang) + y * Math.cos(ang)) * s];
+    let x0, x1, y0, y1;
+    if (o.corners.length === 4) { const c = pbSortCorners(o.corners).map(rot); x0 = (c[0][0] + c[3][0]) / 2; x1 = (c[1][0] + c[2][0]) / 2; y1 = (c[0][1] + c[1][1]) / 2; y0 = (c[2][1] + c[3][1]) / 2; corners = c; }
+    else {
+      if (!o.holes.length) return { err:'Теперь щёлкайте по отверстиям платы' };
+      const c = o.holes.map(rot), m = 3.5;
+      x0 = Math.min(...c.map(p => p[0])) - m; x1 = Math.max(...c.map(p => p[0])) + m; y0 = Math.min(...c.map(p => p[1])) - m; y1 = Math.max(...c.map(p => p[1])) + m;
+    }
+    W = x1 - x0; H = y1 - y0; map = p => { const q = rot(p); return [q[0] - x0, q[1] - y0]; };
+  }
+  if (!o.holes.length) return { err:'Теперь щёлкайте по отверстиям платы', W, H };
+  if (!(W > 4 && W < 500 && H > 4 && H < 500)) return { err:'Плата получается странного размера — проверьте масштаб' };
+  const holes = o.holes.map(map);
+  if (o.align) pbAlign(holes);
+  return { W:r2(W), H:r2(H), holes:holes.map(p => [r2(p[0]), r2(p[1])]) };
+}
+function pbFindHole(data, w, h, p, R){                 // центр круглого пятна (отверстия) под щелчком
+  const x0 = Math.round(p[0]), y0 = Math.round(p[1]);
+  if (x0 < 1 || y0 < 1 || x0 >= w - 1 || y0 >= h - 1) return null;
+  const seed = [0, 0, 0];
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (let c = 0; c < 3; c++) seed[c] += data[((y0 + j) * w + x0 + i) * 4 + c] / 9;
+  for (const thr of [60, 90, 40]) {
+    const seen = new Set([y0 * w + x0]), st = [[x0, y0]]; let n = 0, sx = 0, sy = 0, a = x0, b = x0, c = y0, d = y0, leak = false;
+    while (st.length && !leak) {
+      const [x, y] = st.pop(); n++; sx += x; sy += y; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y);
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen.has(ny * w + nx)) continue;
+        const k = (ny * w + nx) * 4; if (Math.hypot(data[k] - seed[0], data[k+1] - seed[1], data[k+2] - seed[2]) > thr) continue;
+        if (Math.hypot(nx - x0, ny - y0) > R * 2) { leak = true; break; }
+        seen.add(ny * w + nx); st.push([nx, ny]);
+      }
+    }
+    const bw = b - a + 1, bh = d - c + 1;
+    if (!leak && n >= 12 && bw / bh > 0.7 && bw / bh < 1.43 && n / (bw * bh) > 0.6 && bw <= R * 2) return [sx / n, sy / n];
+  }
+  return null;
+}
+async function pbModel(o, res){
+  const q = res || pbResult(o); if (q.err) throw new Error(q.err);
+  const sc = PB_SCREW[o.screw], T = 2, pin = o.fix === 'pin', sh = o.sh;
+  const pts = q.holes.map(([u, v]) => [u - q.W / 2, v - q.H / 2]), add = [], sub = [];
+  const R = sc.od / 2, m = o.margin;
+  let base;
+  if (o.out === 'plate') {
+    const W = q.W + 2 * m, H = q.H + 2 * m;
+    base = cbPrism(cbRect(W, H, 3), [], 0, T);
+    if (o.ears) for (const s of [-1, 1]) {
+      const x = s * (W / 2 + 4), ear = cbHull([...cbCircle(x, 0, 5, 32), [s * (W / 2 - 1), -7], [s * (W / 2 - 1), 7]]);
+      add.push(cbPrism(ear, [cbCircle(x, 0, 1.7, 24)], 0, T));
+    }
+  } else {                                             // рамка: перемычки по кругу между отверстиями
+    const c = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    const loop = pts.slice().sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+    base = cbPrism(cbCircle(loop[0][0], loop[0][1], R + 1.5, 32), [], 0, T);
+    const n = loop.length;
+    loop.forEach((a, i) => {
+      if (i) add.push(cbPrism(cbCircle(a[0], a[1], R + 1.5, 32), [], 0, T + 0.01 * (i % 3)));
+      const b = loop[(i + 1) % n]; if (n < 2 || (n === 2 && i) || pbDist(a, b) < 0.5) return;
+      add.push(cbPrism(cbHull([...cbCircle(a[0], a[1], 2.4, 24), ...cbCircle(b[0], b[1], 2.4, 24)]), [], 0, T - 0.02 - 0.005 * i));
+    });
+  }
+  for (const [x, y] of pts) {
+    add.push(csCyl(x, y, R, T - 0.2, T + sh));
+    if (pin) add.push(csCyl(x, y, sc.d / 2 - 0.15, T + sh - 0.2, T + sh + 3));
+    else sub.push(csCyl(x, y, pbPilot(o) / 2, Math.min(T, T + sh - 4), T + sh + 1));
+  }
+  let pos = await cbBool(base, add, 'add');
+  if (sub.length) pos = await cbBool(pos, sub, 'sub');
+  return pos;
+}
+function pbTemplate(res, d){                           // лист 1:1 для проверки на бумаге
+  const M = 10, W = Math.max(res.W, 50) + 2 * M, H = res.H + 2 * M + 14, f = v => +v.toFixed(2);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${f(W)}mm" height="${f(H)}mm" viewBox="0 0 ${f(W)} ${f(H)}" fill="none" stroke="#000" stroke-width="0.2">`;
+  s += `<rect x="${M}" y="${M}" width="${f(res.W)}" height="${f(res.H)}"/>`;
+  for (const [u, v] of res.holes) { const x = M + u, y = M + res.H - v; s += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d / 2)}"/><path d="M${f(x - 3)} ${f(y)}h6M${f(x)} ${f(y - 3)}v6"/>`; }
+  const y = M + res.H + 8;
+  s += `<path d="M${M} ${f(y)}h50M${M} ${f(y - 2)}v4M${M + 50} ${f(y - 2)}v4"/><text x="${M}" y="${f(y + 6)}" font-size="3" fill="#000" stroke="none">Проверьте линейкой: здесь должно быть 50 мм. Печатать в масштабе 100%.</text></svg>`;
+  return s;
+}
+function pbKeep(res, o){                               // запоминаем плату в «Мои платы»
+  const name = (o.name || '').trim() || 'Моя плата';
+  PB_SAVED = PB_SAVED.filter(b => b.name !== name);
+  PB_SAVED.unshift({ name, W:res.W, H:res.H, d:pbPilot(o), holes:res.holes });
+  PB_SAVED.length = Math.min(PB_SAVED.length, 30);
+  try { localStorage.setItem('m3d.pcbs', JSON.stringify(PB_SAVED)); } catch (_) {}
+  pbRegister(); return name;
+}
+const pbSaveOpt = () => { try { localStorage.setItem('m3d.pbopt', JSON.stringify(Object.fromEntries(Object.keys(PB_DEF).map(k => [k, PB[k]])))); } catch (_) {} };
+async function pbCreate(){
+  const o = { ...PB }, res = pbResult(o);
+  if (res.err) return toast(res.err);
+  if (!(o.sh >= 2 && o.sh <= 40)) return toast('Высота стоек — от 2 до 40 мм');
+  if (!(o.margin >= 0 && o.margin <= 30)) return toast('Поле вокруг платы — от 0 до 30 мм');
+  pbSaveOpt(); const name = pbKeep(res, o);
+  closeModal();
+  if (o.out === 'case') {
+    const key = 'my_' + name;
+    if (!CASE.boards.some(b => b.type === key)) {
+      // ставим правее уже стоящих плат и раздвигаем корпус
+      const pts = CASE.boards.flatMap(b => csBoard(b).corners), nb = { type:key, x:0, y:0, rot:0 };
+      if (pts.length) {
+        const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), total = x1 - x0 + 6 + res.W, shift = -total / 2 - x0;
+        CASE.boards.forEach(b => b.x = r2(b.x + shift)); nb.x = r2(total / 2 - res.W / 2);
+        CASE.l = Math.max(CASE.l, Math.ceil(total + 24));
+      } else CASE.l = Math.max(CASE.l, Math.ceil(res.W + 30));
+      CASE.w = Math.max(CASE.w, Math.ceil(res.H + 30)); CASE.boards.push(nb); csSave();
+    }
+    caseDialog(); return toast(`Плата «${name}» добавлена в корпус — подвиньте её на схеме`);
+  }
+  const msg = await bldBusy(async () => { await cbAdd([['Стойки: ' + name, await pbModel(o, res)]]); return `Стойки на столе. Плата «${name}» сохранена`; });
+  toast(msg);
+}
+function boardDialog(){
+  cancelModes(); closeMenu();
+  const opt = (list, cur) => list.map(([v, n]) => `<option value="${esc(String(v))}"${String(cur) === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  const num = (k, l, min, max, step, cls = '') => `<div class="prow ${cls}"><label>${l}</label><input type="number" id="pb_${k}" min="${min}" max="${max}" step="${step}" value="${PB[k]}"></div>`;
+  const sel = (k, l, list, cls = '') => `<div class="prow ${cls}"><label>${l}</label><select id="pb_${k}">${opt(list, PB[k])}</select></div>`;
+  const chk = (k, l, cls = '') => `<label class="prow ${cls}"><span>${l}</span><input type="checkbox" id="pb_${k}"${PB[k] ? ' checked' : ''}></label>`;
+  showModal({ title:'Плата по фото', wide:true,
+    body:`<div class="imgbox pb"><div>
+        <div class="prow"><input type="file" id="pb_file" accept="image/*"></div>
+        <div class="cstabs" id="pb_steps"></div>
+        <canvas id="pb_view" width="640" height="480" tabindex="0"></canvas>
+        <div class="pbbar"><button type="button" class="mbtn" data-z="1.4">+</button><button type="button" class="mbtn" data-z="0.714">−</button><button type="button" class="mbtn" data-z="0">Всё фото</button><button type="button" class="mbtn" id="pb_del">Убрать точку</button><button type="button" class="mbtn" id="pb_clear">Стереть все</button></div>
+        <div class="hint" id="pb_info"></div>
+      </div><div>
+        ${PB_SAVED.length ? `<div class="prow"><label>Мои платы</label><select id="pb_saved">${opt([['', 'новая по фото'], ...PB_SAVED.map(b => [b.name, b.name])], PB.loaded?.name || '')}</select></div>` : ''}
+        ${sel('mode', 'Масштаб', [['ruler','По линейке на фото'],['corners','Фото под углом: 4 угла']], 'f-photo')}
+        ${num('rulerMM', 'Между точками на линейке, мм', 1, 500, 0.5, 'f-photo f-ruler')}
+        ${num('W', 'Ширина платы, мм', 5, 400, 0.1, 'f-photo f-corners')}
+        ${num('H', 'Высота платы, мм', 5, 400, 0.1, 'f-photo f-corners')}
+        ${chk('snap', 'Притягивать к центру отверстия', 'f-photo')}
+        ${chk('align', 'Выравнивать отверстия в линию', 'f-photo')}
+        <div class="prow"><label>Название платы</label><input type="text" id="pb_name" maxlength="30" value="${esc(PB.name)}"></div>
+        ${sel('out', 'Что сделать', [['plate','Площадку со стойками'],['frame','Рамку со стойками'],['case','Добавить в корпус']])}
+        ${sel('screw', 'Винты', Object.entries(PB_SCREW).map(([k, v]) => [k, v.n]))}
+        ${sel('fix', 'Крепление платы', [['tap','Саморез в пластик'],['insert','Резьбовая втулка (впаять)'],['pin','Штырьки без винтов']], 'f-own')}
+        ${num('sh', 'Высота стоек, мм', 2, 40, 0.5, 'f-own')}
+        ${num('margin', 'Поле вокруг платы, мм', 0, 30, 0.5, 'f-plate')}
+        ${chk('ears', 'Ушки под винты по бокам', 'f-plate')}
+        <div class="hint" id="pb_size"></div>
+        <button type="button" class="mbtn" id="pb_svg">Шаблон 1:1 для проверки (SVG)</button>
+      </div></div>`,
+    buttons:[{ label:'Отмена', action:closeModal }, { label:'Создать', primary:true, action:pbCreate }],
+    onOpen: body => {
+      const q = s => body.querySelector(s), cv = q('#pb_view'), g = cv.getContext('2d');
+      let view = { k:1, x:0, y:0 }, step = PB.holes.length ? 'holes' : PB.mode === 'corners' ? 'corners' : 'ruler', sel = null, mouse = null, data = null;
+      const ptrs = new Map(); let press = null, pinch = null;
+      const arr = () => step === 'ruler' ? PB.ruler : step === 'corners' ? PB.corners : PB.holes;
+      const fit = () => { if (!PB.img) return; const k = Math.min(cv.width / PB.img.width, cv.height / PB.img.height); view = { k, x:(cv.width - PB.img.width * k) / 2, y:(cv.height - PB.img.height * k) / 2 }; };
+      const S = p => [p[0] * view.k + view.x, p[1] * view.k + view.y], I = p => [(p[0] - view.x) / view.k, (p[1] - view.y) / view.k];
+      const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+      const zoom = (f, c = [cv.width / 2, cv.height / 2]) => { const p = I(c), k = Math.max(0.1, Math.min(40, view.k * f)); view = { k, x:c[0] - p[0] * k, y:c[1] - p[1] * k }; draw(); };
+      const imgData = () => data || (data = PB.img.getContext('2d').getImageData(0, 0, PB.img.width, PB.img.height).data);
+      const mark = (p, col, label, on) => {
+        const [x, y] = S(p); g.lineWidth = on ? 3 : 1.6; g.strokeStyle = col;
+        g.beginPath(); g.arc(x, y, on ? 11 : 8, 0, 7); g.moveTo(x - 14, y); g.lineTo(x - 3, y); g.moveTo(x + 3, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y - 3); g.moveTo(x, y + 3); g.lineTo(x, y + 14); g.stroke();
+        if (label) { g.font = 'bold 14px sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(label, x + 10, y - 8); g.fillStyle = col; g.fillText(label, x + 10, y - 8); }
+      };
+      const drawSaved = res => {
+        const k = Math.min(560 / res.W, 400 / res.H), x0 = (cv.width - res.W * k) / 2, y0 = (cv.height - res.H * k) / 2;
+        g.fillStyle = '#2f6b48'; g.fillRect(x0, y0, res.W * k, res.H * k);
+        for (const [u, v] of res.holes) { g.fillStyle = '#14161a'; g.strokeStyle = '#d9c36a'; g.lineWidth = 3; g.beginPath(); g.arc(x0 + u * k, y0 + (res.H - v) * k, Math.max(4, 1.6 * k), 0, 7); g.fill(); g.stroke(); }
+      };
+      const draw = () => {
+        g.fillStyle = '#14161a'; g.fillRect(0, 0, cv.width, cv.height);
+        const res = pbResult(PB);
+        if (PB.loaded) drawSaved(res);
+        else if (!PB.img) { g.fillStyle = '#9aa4b2'; g.font = '18px sans-serif'; g.textAlign = 'center'; ['Сфотографируйте плату сверху, рядом положите линейку', '(или перетащите сюда файл)'].forEach((t, i) => g.fillText(t, cv.width / 2, cv.height / 2 + i * 26)); g.textAlign = 'left'; }
+        else {
+          g.imageSmoothingEnabled = view.k < 3;
+          g.drawImage(PB.img, view.x, view.y, PB.img.width * view.k, PB.img.height * view.k);
+          if (PB.mode === 'ruler' && PB.ruler.length === 2) { g.strokeStyle = '#4ad2ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(...S(PB.ruler[0])); g.lineTo(...S(PB.ruler[1])); g.stroke(); }
+          if (PB.corners.length === 4) { g.strokeStyle = '#7ddc8a'; g.lineWidth = 2; g.beginPath(); pbSortCorners(PB.corners).forEach((p, i) => i ? g.lineTo(...S(p)) : g.moveTo(...S(p))); g.closePath(); g.stroke(); }
+          if (PB.mode === 'ruler') PB.ruler.forEach((p, i) => mark(p, '#4ad2ff', '', step === 'ruler' && sel === i));
+          PB.corners.forEach((p, i) => mark(p, '#7ddc8a', '', step === 'corners' && sel === i));
+          PB.holes.forEach((p, i) => mark(p, '#ffb02e', String(i + 1), step === 'holes' && sel === i));
+          if (mouse) {                                  // лупа
+            const p = I(mouse), sz = 150, z = Math.max(4, view.k * 3), x = mouse[0] < cv.width / 2 ? cv.width - sz - 8 : 8;
+            g.save(); g.beginPath(); g.rect(x, 8, sz, sz); g.clip(); g.fillStyle = '#000'; g.fillRect(x, 8, sz, sz); g.imageSmoothingEnabled = false;
+            g.drawImage(PB.img, x + sz / 2 - p[0] * z, 8 + sz / 2 - p[1] * z, PB.img.width * z, PB.img.height * z);
+            g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 8 + sz / 2); g.lineTo(x + sz, 8 + sz / 2); g.moveTo(x + sz / 2, 8); g.lineTo(x + sz / 2, 8 + sz); g.stroke(); g.restore();
+            g.strokeStyle = '#fff'; g.strokeRect(x, 8, sz, sz);
+          }
+        }
+        const names = { ruler:`Линейка (${PB.ruler.length}/2)`, corners:`Углы платы (${PB.corners.length}/4)`, holes:`Отверстия (${PB.holes.length})` };
+        const steps = PB.mode === 'corners' ? ['corners', 'holes'] : ['ruler', 'corners', 'holes'];
+        q('#pb_steps').innerHTML = PB.img && !PB.loaded ? steps.map((s, i) => `<button type="button" class="mbtn${s === step ? ' primary' : ''}" data-step="${s}">${i + 1}. ${names[s]}${s === 'corners' && PB.mode === 'ruler' ? ' — по желанию' : ''}</button>`).join('') : '';
+        const inf = q('#pb_info');
+        inf.textContent = res.err ? res.err : 'Колесо — приблизить, перетаскивание — двигать фото, стрелки — подвинуть выбранную точку.';
+        inf.style.color = res.err ? '#ffb02e' : '';
+        let t = res.W ? `Плата ${res.W.toFixed(1)} × ${res.H.toFixed(1)} мм` : '';
+        if (t && !PB.loaded && PB.mode === 'ruler' && PB.corners.length < 4) t += ' (по отверстиям; отметьте 4 угла, чтобы взять настоящий размер)';
+        if (!res.err && res.holes.length > 1) t += `. Между отверстиями 1 и 2: ${pbDist(res.holes[0], res.holes[1]).toFixed(1)} мм`;
+        q('#pb_size').textContent = t;
+      };
+      const show = () => {
+        for (const el of body.querySelectorAll('.prow[class*=" f-"]')) {
+          const c = el.classList;
+          el.style.display = (c.contains('f-photo') && PB.loaded) || (c.contains('f-ruler') && PB.mode !== 'ruler') || (c.contains('f-corners') && PB.mode !== 'corners') || (c.contains('f-own') && PB.out === 'case') || (c.contains('f-plate') && PB.out !== 'plate') ? 'none' : '';
+        }
+        q('#pb_file').parentElement.style.display = PB.loaded ? 'none' : '';
+        if (PB.mode === 'corners' && step === 'ruler') step = 'corners';
+        draw();
+      };
+      const load = file => {
+        if (!file) return;
+        imgFromFile(file, c => { Object.assign(PB, { img:c, ruler:[], corners:[], holes:[], loaded:null }); data = null; sel = null; step = PB.mode === 'corners' ? 'corners' : 'ruler'; const s = q('#pb_saved'); if (s) s.value = ''; fit(); show(); });
+      };
+      const add = p => {
+        if (!PB.img || PB.loaded) return;
+        const i = arr().findIndex(a => pbDist(S(a), p) < 12);
+        if (i >= 0) { sel = i; return draw(); }
+        let pt = I(p);
+        if (pt[0] < 0 || pt[1] < 0 || pt[0] > PB.img.width || pt[1] > PB.img.height) return;
+        if (step === 'holes' && PB.snap) {
+          const res = PB.mode === 'ruler' && PB.ruler.length === 2 ? PB.rulerMM / pbDist(...PB.ruler) : 0;
+          pt = pbFindHole(imgData(), PB.img.width, PB.img.height, pt, res > 0 ? Math.max(6, 3 / res) : Math.max(8, PB.img.width / 40)) || pt;
+        }
+        const max = step === 'ruler' ? 2 : step === 'corners' ? 4 : 40;
+        if (arr().length >= max) return toast(step === 'holes' ? 'Больше 40 отверстий не нужно' : 'Точки уже стоят — перетащите их или уберите лишнюю');
+        arr().push(pt); sel = arr().length - 1;
+        if (step === 'ruler' && PB.ruler.length === 2) step = 'holes';
+        else if (step === 'corners' && PB.corners.length === 4) step = 'holes';
+        else { draw(); return; }
+        sel = null; draw();
+      };
+      cv.onpointerdown = e => {
+        e.preventDefault(); cv.focus(); cv.setPointerCapture(e.pointerId);
+        const p = at(e); ptrs.set(e.pointerId, p);
+        if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d:pbDist(a, b), c:[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; press = null; return; }
+        const i = PB.img && !PB.loaded ? arr().findIndex(a => pbDist(S(a), p) < 12) : -1;
+        if (i >= 0) sel = i;
+        press = { p, v:{ ...view }, i, moved:false }; draw();
+      };
+      cv.onpointermove = e => {
+        const p = at(e); mouse = e.pointerType === 'touch' && !ptrs.size ? null : p;
+        if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, p);
+        if (pinch && ptrs.size === 2) {
+          const [a, b] = [...ptrs.values()], d = pbDist(a, b), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          view.x += c[0] - pinch.c[0]; view.y += c[1] - pinch.c[1]; zoom(d / (pinch.d || d), c); pinch = { d, c }; return;
+        }
+        if (press) {
+          if (pbDist(p, press.p) > 5) press.moved = true;
+          if (press.moved) { if (press.i >= 0) arr()[press.i] = I(p); else { view.x = press.v.x + p[0] - press.p[0]; view.y = press.v.y + p[1] - press.p[1]; } }
+        }
+        draw();
+      };
+      cv.onpointerup = cv.onpointercancel = e => {
+        const p = at(e); ptrs.delete(e.pointerId);
+        if (e.type === 'pointerup' && press && !press.moved && press.i < 0 && !pinch) add(p);
+        press = null; if (!ptrs.size) pinch = null;
+        if (e.pointerType === 'touch') mouse = null;
+        draw();
+      };
+      cv.onpointerleave = () => { mouse = null; draw(); };
+      cv.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, at(e)); };
+      const del = () => { if (!arr().length) return; arr().splice(sel ?? arr().length - 1, 1); sel = null; draw(); };
+      cv.onkeydown = e => {
+        const d = { ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, -1], ArrowDown:[0, 1] }[e.key];
+        if (d && sel != null && arr()[sel]) { e.preventDefault(); const s = e.shiftKey ? 5 : 0.5; arr()[sel] = [arr()[sel][0] + d[0] * s, arr()[sel][1] + d[1] * s]; draw(); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); }
+      };
+      cv.ondragover = e => e.preventDefault();
+      cv.ondrop = e => { e.preventDefault(); e.stopPropagation(); load(e.dataTransfer.files[0]); };
+      q('#pb_file').onchange = e => load(e.target.files[0]);
+      q('#pb_steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b) { step = b.dataset.step; sel = null; draw(); } };
+      body.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { const f = +b.dataset.z; if (f) zoom(f); else { fit(); draw(); } });
+      q('#pb_del').onclick = del;
+      q('#pb_clear').onclick = () => { Object.assign(PB, { ruler:[], corners:[], holes:[] }); sel = null; step = PB.mode === 'corners' ? 'corners' : 'ruler'; draw(); };
+      q('#pb_svg').onclick = async () => { const res = pbResult(PB); if (res.err) return toast(res.err); const n = await download('Шаблон платы.svg', pbTemplate(res, PB_SCREW[PB.screw].d), 'image/svg+xml'); if (n) toast('Шаблон сохранён. Напечатайте в масштабе 100% и приложите плату'); };
+      const saved = q('#pb_saved');
+      if (saved) saved.onchange = () => { PB.loaded = PB_SAVED.find(b => b.name === saved.value) || null; if (PB.loaded) PB.name = q('#pb_name').value = PB.loaded.name; show(); };
+      for (const key of Object.keys(PB_DEF)) {
+        const el = q('#pb_' + key); if (!el) continue;
+        el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+          PB[key] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? parseFloat(el.value) : el.value;
+          if (key === 'mode') { step = PB.holes.length ? 'holes' : PB.mode === 'corners' ? 'corners' : 'ruler'; sel = null; }
+          show();
+        });
+      }
+      fit(); show();
+    } });
+}
+
+/* ======================= Катушки индуктивности: расчёт и каркас ======================= */
+const LC_DEF = { by:'l', L:10, f:7.1, C:100, type:'one', D:20, wire:0.5, dout:0, wind:'groove', pitch:0, width:10, bore:0, taps:'', ears:true };
+let LC = { ...LC_DEF };
+try { LC = { ...LC, ...(JSON.parse(localStorage.getItem('m3d.coil') || '{}') || {}) }; } catch (_) {}
+// коэффициент Нагаоки по точной формуле Лоренца (эллиптические интегралы через среднее Гаусса)
+function lcNagaoka(D, l){
+  const h = Math.hypot(D, l), k = D / h, k1 = l / h;
+  let a = 1, b = k1, c = k, sum = c * c / 2, pw = 0.5;
+  for (let i = 0; i < 40 && Math.abs(c) > 1e-12; i++) { c = (a - b) / 2; const na = (a + b) / 2; b = Math.sqrt(a * b); a = na; pw *= 2; sum += pw * c * c; }
+  const K = Math.PI / (2 * a), E = K * (1 - sum);
+  return 4 / (3 * Math.PI * k1) * ((k1 * k1) / (k * k) * (K - E) + E - k);
+}
+// индуктивность, мкГн; размеры в мм
+const lcOne = (N, D, l) => 4e-7 * Math.PI * N * N * Math.PI * (D / 2000) ** 2 / (l / 1000) * lcNagaoka(D, l) * 1e6;
+const lcMulti = (N, r, l, c) => 0.8 * r * r * N * N / (25.4 * (6 * r + 9 * l + 10 * c));
+const lcTarget = o => o.by === 'f' ? 1e6 / ((2 * Math.PI * o.f * 1e6) ** 2 * o.C * 1e-12) : o.L;
+function lcCalc(o){
+  if (o.by === 'f') { if (!(o.f >= 0.01 && o.f <= 500)) return { err:'Частота — от 0,01 до 500 МГц' }; if (!(o.C >= 1 && o.C <= 100000)) return { err:'Конденсатор — от 1 до 100000 пФ' }; }
+  const want = lcTarget(o);
+  if (!(want >= 0.05 && want <= 100000)) return { err:`Нужна индуктивность ${r2(want)} мкГн — считаю от 0,05 мкГн до 100 мГн` };
+  if (!(o.D >= 6 && o.D <= 120)) return { err:'Диаметр каркаса — от 6 до 120 мм' };
+  if (!(o.wire >= 0.08 && o.wire <= 3)) return { err:'Провод — от 0,08 до 3 мм по меди' };
+  const dout = o.dout > 0 ? o.dout : Math.round((o.wire * 1.08 + 0.02) * 1000) / 1000;
+  if (dout < o.wire) return { err:'Диаметр с изоляцией не может быть меньше медной жилы' };
+  const taps = String(o.taps || '').split(/[;, ]+/).filter(Boolean).map(Number);
+  const out = { want, dout, taps, notes:[] };
+  let N;
+  if (o.type === 'one') {
+    let p = o.wind === 'tight' ? dout * 1.03 : o.pitch > 0 ? o.pitch : Math.max(1, dout + 0.6);
+    if (p < dout) return { err:`Шаг ${p} мм меньше толщины провода ${dout} мм` };
+    const groove = o.wind === 'groove' && p >= dout + 0.4, h = groove ? Math.min(0.9, Math.max(0.35, dout * 0.45)) : 0;
+    if (o.wind === 'groove' && !groove) out.notes.push(`При шаге ${r2(p)} мм канавки не напечатаются — нужен шаг от ${r2(dout + 0.4)} мм. Каркас будет гладкий`);
+    const Dm = o.D - 2 * h + dout, f = n => lcOne(n, Dm, n * p);
+    let lo = 0.25, hi = 1; while (f(hi) < want && hi < 4000) hi *= 2;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (f(m) < want) lo = m; else hi = m; }
+    N = Math.max(0.5, Math.round(hi * (hi < 15 ? 4 : 2)) / (hi < 15 ? 4 : 2));
+    Object.assign(out, { p, groove, h, Dm, len:N * p, L:f(N) });
+    out.margin = Math.max(2.5, p * 1.2);
+    out.wireLen = N * Math.hypot(Math.PI * Dm, p);
+  } else {
+    if (!(o.width >= 2 && o.width <= 150)) return { err:'Ширина намотки — от 2 до 150 мм' };
+    const per = Math.floor(o.width / (dout * 1.05));
+    if (per < 1) return { err:'Провод толще, чем ширина намотки' };
+    const g = n => { const layers = Math.ceil(n / per), c = layers * dout * 0.92; return { layers, c, L:lcMulti(n, o.D / 2 + c / 2, o.width, c) }; };
+    let lo = 0, hi = 1; while (g(hi).L < want && hi < 20000) hi *= 2;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (g(m).L < want) lo = m; else hi = m; }
+    N = want - g(lo).L < g(hi).L - want && lo > 0 ? lo : hi;
+    const q = g(N);
+    Object.assign(out, { per, layers:q.layers, c:q.c, L:q.L, len:o.width, h:0, groove:false, margin:0, Dm:o.D + q.c });
+    out.wireLen = N * Math.PI * out.Dm;
+  }
+  out.N = N;
+  out.F = 1.6;
+  out.H = 2 * out.F + 2 * out.margin + out.len;
+  out.Rf = o.D / 2 + (o.type === 'one' ? Math.max(2.5, dout + 1.5) : out.c + 1.5);
+  if (N > 2000 || out.H > 220) return { err:`Нужно ${Math.round(N)} витков, катушка выйдет ${Math.round(out.H)} мм высотой — возьмите каркас толще, провод тоньше или многослойную намотку` };
+  if (out.Rf > 100) return { err:'Обмотка получается слишком толстой — увеличьте ширину намотки' };
+  let ri = o.bore > 0 ? o.bore / 2 : o.D / 2 - out.h - 1.6;
+  if (ri > o.D / 2 - out.h - 0.8) return { err:`Отверстие внутри должно быть меньше ${r2(o.D - 2 * out.h - 1.6)} мм` };
+  out.ri = ri >= 1.5 ? ri : 0;
+  if (taps.some(t => !(t > 0 && t < N))) return { err:`Отводы — числа витков от 1 до ${Math.ceil(N) - 1}, через запятую` };
+  if (taps.length && !out.ri) out.notes.push('Каркас сплошной — отверстий под отводы не будет, делайте отвод петлёй снаружи');
+  const q = out.len / out.Dm;
+  if (o.type === 'one' && (q < 0.3 || q > 4)) out.notes.push(q < 0.3 ? 'Катушка очень плоская: лучше каркас поменьше' : 'Катушка очень длинная: добротность лучше, когда длина равна 1–2 диаметрам — возьмите каркас толще');
+  out.res = 0.0175 * (out.wireLen / 1000) / (Math.PI * o.wire * o.wire / 4);
+  return out;
+}
+// труба вокруг оси Z от z0 до z1; радиус снаружи — функция (угол, высота)
+function lcTube(rOut, ri, z0, z1, rows, M = 90){
+  const pos = [], P = v => pos.push(v[0], v[1], v[2]), tri = (a, b, c) => { P(a); P(b); P(c); }, quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+  const at = (r, i, z) => { const a = 2 * Math.PI * (i % M) / M; return [r * Math.cos(a), r * Math.sin(a), z]; };
+  const O = (i, j) => { const z = z0 + (z1 - z0) * j / rows; return at(rOut(2 * Math.PI * (i % M) / M, z), i, z); };
+  for (let i = 0; i < M; i++) {
+    for (let j = 0; j < rows; j++) quad(O(i, j), O(i + 1, j), O(i + 1, j + 1), O(i, j + 1));
+    if (ri > 0) {
+      quad(at(ri, i + 1, z0), at(ri, i, z0), at(ri, i, z1), at(ri, i + 1, z1));
+      quad(at(ri, i, z0), at(ri, i + 1, z0), O(i + 1, 0), O(i, 0));
+      quad(O(i, rows), O(i + 1, rows), at(ri, i + 1, z1), at(ri, i, z1));
+    } else { tri([0, 0, z0], O(i + 1, 0), O(i, 0)); tri([0, 0, z1], O(i, rows), O(i + 1, rows)); }
+  }
+  return pos;
+}
+function lcRadius(o, q){                              // радиус каркаса с учётом спиральной канавки
+  const R = o.D / 2;
+  if (!q.groove) return () => R;
+  const z0 = q.F + q.margin, w = q.dout + 0.15;
+  return (a, z) => {
+    const u = a / (2 * Math.PI), k = Math.round((z - z0) / q.p - u), t = Math.max(0, Math.min(q.N, k + u)), d = Math.abs(z - z0 - t * q.p);
+    return d < w / 2 ? R - q.h * Math.sqrt(1 - (2 * d / w) ** 2) : R;
+  };
+}
+async function lcModel(o){
+  const q = lcCalc(o); if (q.err) throw new Error(q.err);
+  const R = o.D / 2, F = q.F, H = q.H, ri = q.ri, add = [], sub = [];
+  const rows = q.groove ? Math.min(360, Math.ceil((H - 2 * F + 0.4) / Math.max(0.2, Math.min(q.p / 6, q.dout / 3)))) : 1;
+  const base = lcTube(lcRadius(o, q), ri, F - 0.2, H - F + 0.2, rows);
+  const disc = (z0, z1) => lcTube(() => q.Rf, ri, z0, z1, 1);
+  add.push(disc(0, F), disc(H - F, H));
+  const ear = o.ears ? [-1, 1] : [];
+  for (const s of ear) {
+    const x = s * (q.Rf + 4), lug = cbHull([...cbCircle(x, 0, 5, 32), [s * (q.Rf - 1.5), -5], [s * (q.Rf - 1.5), 5]]);
+    add.push(cbPrism(lug, [cbCircle(x, 0, 1.7, 24)], 0, F));
+  }
+  // выводы: начало и конец обмотки — отверстия в щёчках у самого барабана (под 90° к ушкам)
+  const hr = Math.max(0.7, q.dout / 2 + 0.3), rh = R + hr + 0.15, end = o.type === 'one' ? (q.N % 1) * 2 * Math.PI : 0;
+  const hole = (a, z0, z1) => cbPrism(cbCircle(rh * Math.cos(a), rh * Math.sin(a), hr, 20), [], z0, z1);
+  sub.push(hole(Math.PI / 2, -1, F + 0.5), hole(o.type === 'one' ? end + 0.001 : -Math.PI / 2, H - F - 0.5, H + 1));
+  if (ri) for (const t of q.taps) {                    // отводы — отверстия в стенке у нужного витка
+    const z = o.type === 'one' ? F + q.margin + t * q.p : F + Math.min(q.len - hr, Math.max(hr, ((t % q.per) / q.per) * q.len));
+    const a = o.type === 'one' ? (t % 1) * 2 * Math.PI : Math.PI / 2 * (1 + q.taps.indexOf(t)), c = Math.cos(a), s = Math.sin(a);
+    const x0 = Math.max(0, ri - 1), x1 = R + 0.8;
+    sub.push(cbPrism(cbCircle(0, z, hr, 20), [], x0, x1, (u, v, w) => [w * c - u * s, w * s + u * c, v]));
+  }
+  return cbBool(await cbBool(base, add, 'add'), sub, 'sub');
+}
+const lcFmtL = v => v >= 1000 ? r2(v / 1000) + ' мГн' : r2(v) + ' мкГн';
+function lcInfo(o, q){
+  const out = [`<b>${o.type === 'one' ? r2(q.N) : Math.round(q.N)} витков</b>` + (o.type === 'multi' ? ` · ${q.layers} сл. по ${q.per}` : '') + ` → ${lcFmtL(q.L)}` + (Math.abs(q.L - q.want) / q.want > 0.005 ? ` (нужно ${lcFmtL(q.want)})` : '')];
+  if (o.by === 'f') out.push(`С конденсатором ${o.C} пФ: ${r2(1 / (2 * Math.PI * Math.sqrt(q.L * 1e-6 * o.C * 1e-12)) / 1e6)} МГц`);
+  if (o.type === 'one') out.push(`Шаг ${r2(q.p)} мм, длина намотки ${r2(q.len)} мм`);
+  out.push(`Провода около ${q.wireLen + 200 > 1000 ? r2((q.wireLen + 200) / 1000) + ' м' : Math.round((q.wireLen + 200) / 10) + ' см'} (с запасом на выводы), сопротивление ${r2(q.res)} Ом`);
+  out.push(`Каркас ${r2(2 * q.Rf)} мм в диаметре, высота ${r2(q.H)} мм`);
+  return out.map(t => '<div>' + t + '</div>').join('') + q.notes.map(t => '<div style="color:#ffb02e">⚠ ' + esc(t) + '</div>').join('');
+}
+function lcDraw(g, o, q){                             // разрез катушки
+  g.clearRect(0, 0, 340, 340); if (q.err) return;
+  const k = Math.min(300 / (2 * q.Rf + (o.ears ? 18 : 0)), 310 / q.H), cx = 170, top = (340 - q.H * k) / 2;
+  const Y = z => top + (q.H - z) * k, R = (x0, z0, x1, z1, col) => { g.fillStyle = col; g.fillRect(cx + x0 * k, Y(z1), (x1 - x0) * k, (z1 - z0) * k); };
+  const D = o.D / 2, F = q.F;
+  R(-D, F, D, q.H - F, '#8fb3d9'); R(-q.Rf, 0, q.Rf, F, '#7397bd'); R(-q.Rf, q.H - F, q.Rf, q.H, '#7397bd');
+  if (o.ears) for (const s of [-1, 1]) R(s > 0 ? q.Rf : -q.Rf - 9, 0, s > 0 ? q.Rf + 9 : -q.Rf, F, '#7397bd');
+  if (q.ri) R(-q.ri, 0, q.ri, q.H, '#e8ecf2');
+  const dot = (x, z) => { for (const s of [-1, 1]) { g.fillStyle = '#d9822b'; g.beginPath(); g.arc(cx + s * x * k, Y(z), Math.max(1, q.dout / 2 * k), 0, 7); g.fill(); } };
+  if (o.type === 'one') { for (let i = 0; i <= q.N && i < 600; i++) { const z = F + q.margin + i * q.p; if (q.groove) { g.fillStyle = '#e8ecf2'; for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * D * k, Y(z), q.dout / 2 * k, 0, 7); g.fill(); } } dot(q.Dm / 2, z); } }
+  else for (let i = 0; i < q.N && i < 1500; i++) dot(D + q.dout / 2 + Math.floor(i / q.per) * q.dout * 0.92, F + (i % q.per + 0.5) * q.len / q.per);
+}
+const lcName = (o, q) => `Катушка ${lcFmtL(q.L)}, ${o.type === 'one' ? r2(q.N) : Math.round(q.N)} вит.`;
+async function lcCreate(){
+  const o = { ...LC }, q = lcCalc(o);
+  if (q.err) return toast(q.err);
+  try { localStorage.setItem('m3d.coil', JSON.stringify(o)); } catch (_) {}
+  closeModal();
+  const msg = await bldBusy(async () => { await cbAdd([[lcName(o, q), await lcModel(o)]]); return 'Каркас на столе. Мотайте ' + (o.type === 'one' ? r2(q.N) : Math.round(q.N)) + ' витков'; });
+  toast(msg);
+}
+function coilDialog(){
+  cancelModes(); closeMenu();
+  const opt = (list, cur) => list.map(([v, n]) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${n}</option>`).join('');
+  const num = (k, l, min, max, step, cls = '') => `<div class="prow ${cls}"><label>${l}</label><input type="number" id="lc_${k}" min="${min}" max="${max}" step="${step}" value="${LC[k]}"></div>`;
+  const sel = (k, l, list, cls = '') => `<div class="prow ${cls}"><label>${l}</label><select id="lc_${k}">${opt(list, LC[k])}</select></div>`;
+  showModal({ title:'Катушка: расчёт и каркас', wide:true,
+    body:`<div class="imgbox"><div><canvas id="lc_view" width="340" height="340"></canvas><div class="hint" id="lc_info"></div></div><div>
+        ${sel('by', 'Что известно', [['l','Нужная индуктивность'],['f','Частота и конденсатор']])}
+        ${num('L', 'Индуктивность, мкГн', 0.05, 100000, 0.1, 'f-byl')}
+        ${num('f', 'Частота, МГц', 0.01, 500, 0.1, 'f-byf')}
+        ${num('C', 'Конденсатор, пФ', 1, 100000, 1, 'f-byf')}
+        ${sel('type', 'Намотка', [['one','В один слой (КВ, УКВ)'],['multi','Многослойная (длинные и средние волны)']])}
+        ${num('D', 'Диаметр каркаса, мм', 6, 120, 0.5)}
+        ${num('wire', 'Провод по меди, мм', 0.08, 3, 0.05)}
+        ${num('dout', 'С изоляцией, мм (0 — эмаль)', 0, 5, 0.05)}
+        ${sel('wind', 'Витки', [['groove','С шагом, в канавках'],['tight','Вплотную, гладкий каркас']], 'f-one')}
+        ${num('pitch', 'Шаг витков, мм (0 — сам)', 0, 10, 0.1, 'f-one f-groove')}
+        ${num('width', 'Ширина намотки, мм', 2, 150, 1, 'f-multi')}
+        ${num('bore', 'Отверстие внутри, мм (0 — сам)', 0, 110, 0.5)}
+        <div class="prow"><label>Отводы от витков</label><input type="text" id="lc_taps" maxlength="60" placeholder="например 3, 10" value="${esc(String(LC.taps))}"></div>
+        <label class="prow"><span>Ушки под винты</span><input type="checkbox" id="lc_ears"${LC.ears ? ' checked' : ''}></label>
+        <div class="hint">Расчёт для катушки без сердечника. С ферритом индуктивность будет в разы больше.</div>
+      </div></div>`,
+    buttons:[{ label:'Отмена', action:closeModal }, { label:'Создать', primary:true, action:lcCreate }],
+    onOpen: body => {
+      const q = s => body.querySelector(s), g = q('#lc_view').getContext('2d');
+      const show = () => {
+        for (const el of body.querySelectorAll('.prow[class*=" f-"]')) {
+          const c = el.classList;
+          el.style.display = (c.contains('f-byl') && LC.by !== 'l') || (c.contains('f-byf') && LC.by !== 'f') || (c.contains('f-one') && LC.type !== 'one') || (c.contains('f-multi') && LC.type !== 'multi') || (c.contains('f-groove') && LC.wind !== 'groove') ? 'none' : '';
+        }
+        const r = lcCalc(LC), inf = q('#lc_info');
+        lcDraw(g, LC, r);
+        if (r.err) { inf.textContent = '⚠ ' + r.err; inf.style.color = '#ffb02e'; } else { inf.innerHTML = lcInfo(LC, r); inf.style.color = ''; }
+      };
+      for (const key of Object.keys(LC_DEF)) {
+        const el = q('#lc_' + key); if (!el) continue;
+        el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { LC[key] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? parseFloat(el.value) : el.value; show(); });
+      }
+      show();
+    } });
+}
+
+/* ======================= Окна в панели под готовые детали ======================= */
+// w×h — прямоугольный вырез, d — круглый; holes — крепёж [x, y] относительно центра, hd — его диаметр; aux — штифт от проворота [x, y, ⌀]
+const wn4 = (a, b) => [[-a / 2, -b / 2], [a / 2, -b / 2], [-a / 2, b / 2], [a / 2, b / 2]];
+const WN = {
+  'Дисплеи':{
+    lcd1602:{ n:'Экран LCD 1602', w:72, h:25, holes:wn4(75, 31), hd:3.2 },
+    lcd2004:{ n:'Экран LCD 2004', w:97.5, h:40.5, holes:wn4(93, 55), hd:3.2 },
+    oled096:{ n:'OLED 0,96″', w:26, h:15, holes:wn4(23.5, 23.8), hd:2.2 },
+    oled13:{ n:'OLED 1,3″', w:31.5, h:17, holes:wn4(30.4, 28.5), hd:2.8 },
+    tm1637:{ n:'Индикатор TM1637 (4 цифры)', w:30.5, h:14.5, holes:wn4(37, 19), hd:2.2 } },
+  'Крутилки и переключатели':{
+    ec11:{ n:'Энкодер EC11', d:7.3 }, pot:{ n:'Потенциометр (вал 6 мм)', d:7.3, aux:[-7, 0, 3] },
+    tmini:{ n:'Тумблер малый (MTS)', d:6.4 }, tbig:{ n:'Тумблер большой', d:12.3 },
+    kcd11:{ n:'Клавиша KCD11 (узкая)', w:13.5, h:8.8 }, kcd1:{ n:'Клавиша KCD1', w:19.2, h:13 }, kcdr:{ n:'Клавиша круглая ⌀ 20', d:20.2 } },
+  'Кнопки и лампочки':{
+    b7:{ n:'Кнопка 7 мм', d:7.2 }, b12:{ n:'Кнопка 12 мм', d:12.2 }, b16:{ n:'Кнопка 16 мм', d:16.2 }, b19:{ n:'Кнопка 19 мм', d:19.2 }, b24:{ n:'Кнопка аркадная 24 мм', d:24.2 }, b30:{ n:'Кнопка аркадная 30 мм', d:30.2 },
+    led3:{ n:'Светодиод 3 мм', d:3.1 }, led5:{ n:'Светодиод 5 мм', d:5.1 }, ledh:{ n:'Светодиод 5 мм в держателе', d:8.1 } },
+  'Разъёмы':{
+    usbc:{ n:'USB-C', w:9.6, h:3.8, r:1.8 }, micro:{ n:'Micro-USB', w:8.4, h:3.6 }, usba:{ n:'USB-A (гнездо)', w:13.6, h:6.2 }, usbb:{ n:'USB-B (как на Arduino Uno)', w:12.6, h:11.4 },
+    dc:{ n:'Гнездо питания 5,5 мм на гайке', d:8.2 }, dc12:{ n:'Гнездо питания 5,5 мм, крупное', d:12.2 }, jack35:{ n:'Гнездо 3,5 мм', d:6.3 }, banana:{ n:'Гнездо «банан» 4 мм', d:8.2 },
+    bnc:{ n:'BNC', d:9.8 }, sma:{ n:'SMA', d:6.6 }, rca:{ n:'RCA («тюльпан»)', d:8.6 }, so239:{ n:'SO-239 (антенный УВЧ)', d:16.2, holes:wn4(18, 18), hd:3.2 },
+    c14:{ n:'Сетевой разъём C14', w:27.5, h:20, holes:[[-20, 0], [20, 0]], hd:3.4 }, fuse:{ n:'Держатель предохранителя', d:12.2 } },
+  'Свой размер':{ round:{ n:'Круглое отверстие', d:10 }, rect:{ n:'Прямоугольное окно', w:20, h:10, r:0 } }
+};
+const WN_ALL = Object.assign({}, ...Object.values(WN));
+let winOp = null;
+const WN_OPT = { kind:'lcd1602', rot:0, screws:true, aux:false, adjust:false, gap:0.2, depth:0, d:10, w:20, h:10, label:'', size:4 };
+function wnShapes(o){                                  // контуры выреза в осях детали (с поворотом и запасом)
+  const P = WN_ALL[o.kind], g = o.gap / 2, own = o.kind === 'round' || o.kind === 'rect';
+  const d = o.kind === 'round' ? o.d : P.d, w = o.kind === 'rect' ? o.w : P.w, h = o.kind === 'rect' ? o.h : P.h, add = own ? 0 : g;
+  const circ = (x, y, r, n = 48) => Array.from({ length:n }, (_, i) => [x + r * Math.cos(i / n * 2 * Math.PI), y + r * Math.sin(i / n * 2 * Math.PI)]);
+  const list = [];
+  if (d) list.push(circ(0, 0, d / 2 + add, 64));
+  else if (P.r) list.push(cbRect(w + 2 * add, h + 2 * add, Math.min(P.r + add, h / 2 + add - 0.05)));
+  else { const a = w / 2 + add, b = h / 2 + add; list.push([[-a, -b], [a, -b], [a, b], [-a, b]]); }
+  if (o.screws) for (const [x, y] of P.holes || []) list.push(circ(x, y, P.hd / 2 + add, 32));
+  if (o.aux && P.aux) list.push(circ(P.aux[0], P.aux[1], P.aux[2] / 2 + add, 24));
+  const a = o.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return list.map(pts => pts.map(([x, y]) => [x * c - y * s, x * s + y * c]));
+}
+const wnSize = o => { const p = wnShapes(o).flat(), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; };
+function wnFace(item, f){                              // оси и треугольники выбранной грани
+  const T = winOp.topo.T, key = winOp.topo.key + ':' + f;
+  if (winOp.face?.key === key) return winOp.face;
+  const F = T.faces[f]; if (!F || !F.planar) return null;
+  const n = new THREE.Vector3(...F.n).normalize();
+  const u = Math.abs(n.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(n).normalize(), v = n.clone().cross(u).normalize();
+  const P = F.tris.map(t => [0, 1, 2].map(k => tv(T, T.vid[t * 3 + k])));
+  const O = P[0][0].clone();
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const tr of P) for (const p of tr) { const d = p.clone().sub(O), a = d.dot(u), b = d.dot(v); u0 = Math.min(u0, a); u1 = Math.max(u1, a); v0 = Math.min(v0, b); v1 = Math.max(v1, b); }
+  O.addScaledVector(u, (u0 + u1) / 2).addScaledVector(v, (v0 + v1) / 2);      // начало координат — середина грани
+  const tris2 = P.map(tr => tr.flatMap(p => { const d = p.clone().sub(O); return [d.dot(u), d.dot(v)]; }));
+  return winOp.face = { key, item, f, n, u, v, O, tris2, hu:(u1 - u0) / 2, hv:(v1 - v0) / 2 };
+}
+const wnPt = (F, x, y, lift = 0) => F.O.clone().addScaledVector(F.u, x).addScaledVector(F.v, y).addScaledVector(F.n, lift);
+function wnTopo(item){
+  item.updateMatrixWorld(true);
+  const key = item.geometry.uuid + '|' + item.matrixWorld.elements.map(v => v.toFixed(5)).join(',');
+  if (winOp.topo?.key !== key) { winOp.topo = { key, T:TOPO.build(worldTris([item])) }; winOp.face = null; }
+  return winOp.topo.T;
+}
+function wnUnder(e){                                   // грань и точка под курсором
+  const h = fxHit(e); if (!h) return null;
+  const item = topItem(h.object);
+  if (!faceItemOk(item)) return { err:'Это группа или эскиз: разгруппируйте или выберите обычную фигуру' };
+  if (triCount(item) > FX_MAX_TRIS) return { err:'Фигура слишком подробная (больше 150 000 треугольников)' };
+  const p = pickSub(e, wnTopo(item), item, ['face']); if (!p) return null;
+  const F = wnFace(item, p.f); if (!F) return { err:'Нужна плоская стенка' };
+  const d = p.p.clone().sub(F.O);
+  return { F, x:d.dot(F.u), y:d.dot(F.v) };
+}
+function wnSnap(F, x, y, free){
+  if (free) return [x, y];
+  x = Math.abs(x) < 1.5 ? 0 : Math.round(x * 2) / 2; y = Math.abs(y) < 1.5 ? 0 : Math.round(y * 2) / 2;
+  const L = winOp.last;                                // ровнять с предыдущим вырезом
+  if (L) { const d = L.p.clone().sub(F.O); if (Math.abs(d.dot(F.n)) < 0.05) { const lx = d.dot(F.u), ly = d.dot(F.v); if (Math.abs(x - lx) < 1.5) x = lx; if (Math.abs(y - ly) < 1.5) y = ly; } }
+  return [x, y];
+}
+const wnRay = new THREE.Raycaster();
+function wnThick(item, F, x, y){                       // толщина стенки под вырезом (середина из нескольких лучей)
+  const pts = [[x, y], ...wnShapes(WN_OPT).flatMap(s => [0, 0.25, 0.5, 0.75].map(k => { const p = s[Math.floor(k * s.length)]; return [x + p[0] * 0.97, y + p[1] * 0.97]; }))];
+  const meshes = meshesOf(item), mats = meshes.map(m => m.material.side), got = [];
+  meshes.forEach(m => m.material.side = THREE.DoubleSide);
+  for (const [a, b] of pts) {
+    wnRay.set(wnPt(F, a, b, -0.02), F.n.clone().negate());
+    const h = wnRay.intersectObjects(meshes, false)[0]; if (h) got.push(h.distance + 0.02);
+  }
+  meshes.forEach((m, i) => m.material.side = mats[i]);
+  got.sort((a, b) => a - b);
+  if (!got.length) return 0;
+  const base = got[got.length >> 2];                   // лучи, ушедшие в уже прорезанное окно, не считаем
+  return Math.max(...got.filter(t => t <= base * 2 + 0.5));
+}
+function wnInside(F, x, y){
+  return wnShapes(WN_OPT).every(s => holeInFace(F, s.map(([a, b]) => [x + a * 0.995, y + b * 0.995])));
+}
+function wnClear(){ if (!winOp) return; for (const c of [...winOp.grp.children]) { winOp.grp.remove(c); c.geometry.dispose(); c.material.dispose(); } }
+function wnDraw(){
+  const o = winOp; if (!o) return; wnClear();
+  const c = o.cur;
+  if (c) {
+    const { F, x, y } = c, ok = wnInside(F, x, y), col = ok ? 0x2ee6a6 : 0xff4d4d;
+    c.ok = ok; c.th = wnThick(F.item, F, x, y);
+    for (const s of wnShapes(WN_OPT)) {
+      const line = s.map(([a, b]) => wnPt(F, x + a, y + b, 0.1)), flat = [];
+      for (let i = 1; i + 1 < s.length; i++) flat.push(...line[0].toArray(), ...line[i].toArray(), ...line[i + 1].toArray());
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+      const m = new THREE.Mesh(g, hopMat(col, 0.45)), l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(line), new THREE.LineBasicMaterial({ color:col }));
+      m.raycast = l.raycast = () => {}; o.grp.add(m, l);
+    }
+    const axes = [[[-F.hu, y], [F.hu, y]], [[x, -F.hv], [x, F.hv]]].flatMap(([a, b]) => [wnPt(F, ...a, 0.08), wnPt(F, ...b, 0.08)]);
+    const ax = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(axes), new THREE.LineBasicMaterial({ color:x === 0 || y === 0 ? 0xffe14a : 0x4f9dff, transparent:true, opacity:0.6 }));
+    ax.raycast = () => {}; o.grp.add(ax);
+  }
+  wnSync();
+}
+function wnSync(){
+  const o = winOp, el = paramsEl.querySelector('#wn_info'); if (!o || !el) return;
+  const c = o.cur, P = WN_ALL[WN_OPT.kind], [sw, sh] = wnSize(WN_OPT), out = [`Занимает ${r2(sw)} × ${r2(sh)} мм`];
+  if (c) {
+    const { F, x, y } = c;
+    out.push(`Стенка ${r2(c.th)} мм. До краёв: слева ${r2(F.hu + x - sw / 2)}, справа ${r2(F.hu - x - sw / 2)}, снизу ${r2(F.hv + y - sh / 2)}, сверху ${r2(F.hv - y - sh / 2)}`);
+    if (!c.ok) out.push('⚠ Не помещается: выходит за край стенки или задевает другой вырез');
+    if (['usbc', 'micro', 'usba'].includes(WN_OPT.kind) && c.th > 2) out.push('⚠ Стенка толстая: штекер может не достать до разъёма');
+    else if (P.d && c.th > 4.5 && !['round', 'led3', 'led5', 'ledh'].includes(WN_OPT.kind)) out.push('⚠ Стенка толстая: гайке может не хватить резьбы');
+    if (c.th > 8 && !(WN_OPT.depth > 0)) out.push('⚠ Здесь не тонкая стенка — вырез пройдёт на всю толщину. Можно задать глубину');
+  } else out.push('Наведите курсор на стенку');
+  el.innerHTML = out.map(t => `<div>${esc(t)}</div>`).join('');
+  if (c) for (const [id, v] of [['x', c.x], ['y', c.y]]) { const i = paramsEl.querySelector('#wn_' + id); if (i && document.activeElement !== i) i.value = r2(v); }
+}
+function wnPanel(){
+  const O = WN_OPT, P = WN_ALL[O.kind];
+  const num = (id, l, v, step, extra = '') => `<div class="prow"><label>${l}</label><input type="number" id="wn_${id}" value="${v}" step="${step}" ${extra}></div>`;
+  const chk = (id, l) => `<div class="prow"><label>${l}</label><input type="checkbox" id="wn_${id}"${O[id] ? ' checked' : ''}></div>`;
+  paramsEl.innerHTML = `<h4>Окна под детали</h4>
+    <div class="prow"><label>Деталь</label><select id="wn_kind" style="width:150px">${Object.entries(WN).map(([g, list]) => `<optgroup label="${g}">${Object.entries(list).map(([k, v]) => `<option value="${k}"${k === O.kind ? ' selected' : ''}>${esc(v.n)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    ${O.kind === 'round' ? num('d', 'Диаметр, мм', O.d, 0.1, 'min="0.5"') : ''}${O.kind === 'rect' ? num('w', 'Ширина, мм', O.w, 0.5, 'min="0.5"') + num('h', 'Высота, мм', O.h, 0.5, 'min="0.5"') : num('gap', 'Запас на печать, мм', O.gap, 0.1, 'min="0" max="1"')}
+    <div class="prow"><label>Поворот, °</label><span><input type="number" id="wn_rot" value="${O.rot}" step="15" style="width:60px"> <button id="wn_r90">↻ 90</button></span></div>
+    ${P.holes ? chk('screws', 'Отверстия под крепёж') : ''}${P.aux ? chk('aux', 'Ямка под усик от проворота') : ''}
+    <div class="prow"><label>Подпись сверху</label><input type="text" id="wn_label" value="${esc(O.label)}" maxlength="20" style="width:120px"></div>
+    ${num('depth', 'Глубина (0 — стенка)', O.depth, 0.5, 'min="0"')}
+    ${chk('adjust', 'Подогнать перед вырезом')}
+    ${O.adjust ? num('x', 'Вправо от середины', 0, 0.5) + num('y', 'Вверх от середины', 0, 0.5) : ''}
+    <div id="wn_info" style="font-size:12px;margin:6px 0;color:#9fd"></div>
+    <div style="display:flex;gap:8px">${O.adjust ? '<button class="primary" id="wn_ok">Вырезать</button>' : ''}<button id="wn_no">Готово</button></div>`;
+  paramsEl.classList.add('show');
+  const q = id => paramsEl.querySelector('#wn_' + id);
+  paramsEl.querySelectorAll('input,select').forEach(el => {
+    const id = el.id.slice(3);
+    const read = () => {
+      if (id === 'x' || id === 'y') { if (winOp.cur && Number.isFinite(parseFloat(el.value))) { winOp.cur[id] = parseFloat(el.value); winOp.pinned = true; wnDraw(); } return; }
+      if (el.type === 'checkbox') O[id] = el.checked;
+      else if (el.type === 'number') { const x = parseFloat(el.value); if (!Number.isFinite(x) || (id !== 'rot' && x < 0) || (['d', 'w', 'h'].includes(id) && x < 0.5)) return; O[id] = id === 'gap' ? Math.min(1, x) : x; }
+      else O[id] = el.value;
+      if (id === 'kind') { O.rot = 0; wnPanel(); }
+      if (id === 'adjust') { winOp.pinned = false; wnPanel(); }
+      wnDraw();
+    };
+    el[el.tagName === 'SELECT' || el.type === 'checkbox' ? 'onchange' : 'oninput'] = read;
+    el.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); wnApply(); } else if (ev.key === 'Escape') { ev.stopPropagation(); cancelModes(); } else ev.stopPropagation(); };
+  });
+  q('r90').onclick = () => { O.rot = (O.rot + 90) % 360; q('rot').value = O.rot; wnDraw(); };
+  q('no').onclick = () => cancelModes();
+  if (q('ok')) q('ok').onclick = () => wnApply();
+  wnSync();
+}
+function windowsOp(){
+  if (busy) return;
+  closeModal(); closeMenu(); cancelModes(); select(null);
+  if (!objects.children.some(o => o.visible && faceItemOk(o))) return toast('Сначала нужна фигура со стенкой: коробка, корпус или пластина');
+  winOp = { grp:new THREE.Group(), topo:null, face:null, cur:null, pinned:false, last:null, down:null };
+  scene.add(winOp.grp); vp.classList.add('placing'); wnPanel();
+  toast('Наведите на стенку и щёлкните — вырез готов. Ctrl+Z — вернуть, Esc — выйти');
+}
+function cancelWin(){
+  if (!winOp) return; wnClear(); scene.remove(winOp.grp); winOp = null; paramsEl.classList.remove('show'); vp.classList.remove('placing');
+}
+function wnTools(c){
+  const { F, x, y } = c, th = WN_OPT.depth > 0 ? WN_OPT.depth : c.th + 0.2, tools = [];
+  const basis = new THREE.Matrix4().makeBasis(F.u, F.v.clone().negate(), F.n.clone().negate());
+  const solid = (rings, at) => { const m = mechSolid(hopLoft(rings), 0xff6b6b, 'резец', null); m.quaternion.setFromRotationMatrix(basis); m.position.copy(at); m.updateMatrixWorld(true); tools.push(m); };
+  wnShapes(WN_OPT).forEach((s, i) => {
+    const pts = s.map(([a, b]) => [a, -b]).reverse();
+    const P = WN_ALL[WN_OPT.kind];
+    // ямка под усик — не насквозь
+    const isAux = WN_OPT.aux && P.aux && i === wnShapes(WN_OPT).length - 1, deep = isAux ? Math.min(th, Math.max(0.8, c.th - 0.8)) : th;
+    solid([{ z:0, pts }, { z:1 + deep, pts }], wnPt(F, x, y, 1));
+  });
+  const text = WN_OPT.label.trim();
+  if (text) {
+    const [, sh] = wnSize(WN_OPT), size = WN_OPT.size, t = buildMesh('text', { text, font:HOP_TXT.font, bold:true, italic:false, size, d:1.6, up:false }, 0xff6b6b);
+    t.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(F.u, F.v, F.n)); t.position.copy(wnPt(F, x, y + sh / 2 + 1.5 + size / 2, -0.6)); t.updateMatrixWorld(true); tools.push(t);
+  }
+  return tools;
+}
+async function wnApply(){
+  const o = winOp; if (!o || busy) return;
+  const c = o.cur; if (!c) return toast('Сначала наведите на стенку');
+  if (!c.ok) return toast('Вырез не помещается на стенке — сдвиньте, поверните или возьмите деталь меньше');
+  if (!(c.th > 0) && !(WN_OPT.depth > 0)) return toast('Не смог измерить стенку — задайте глубину');
+  const item = c.F.item, at = wnPt(c.F, c.x, c.y), name = WN_ALL[WN_OPT.kind].n;
+  const msg = await bldBusy(async () => {
+    const res = await boolOp('sub', item, wnTools(c)); if (!res) return 'Не получилось вырезать. Попробуйте другое место';
+    res.name = item.name;
+    wnClear(); winOp = null;
+    if (pmIsPanel(WN_OPT.kind)) { PML.push({ kind:WN_OPT.kind, p:at.toArray(), n:c.F.n.toArray(), rot:WN_OPT.rot, t:r2(Math.min(c.th, 8)), lift:0, w:WN_OPT.w, h:WN_OPT.h, d:WN_OPT.d, auto:true }); pmSave(); }
+    bldReplace([item], [res]);
+    return 'Вырезано: ' + name;
+  });
+  // остаёмся в режиме, чтобы поставить следующую деталь
+  if (!winOp) { winOp = o; wnClear(); if (!o.grp.parent) scene.add(o.grp); vp.classList.add('placing'); o.last = { p:at }; o.cur = null; o.pinned = false; o.topo = null; o.face = null; select(null); wnPanel(); }
+  toast(msg);
+}
+renderer.domElement.addEventListener('pointermove', e => {
+  const o = winOp; if (!o || busy || e.buttons || o.pinned) return;
+  const u = wnUnder(e);
+  if (!u || u.err) { if (o.cur) { o.cur = null; wnDraw(); } return; }
+  const [x, y] = wnSnap(u.F, u.x, u.y, e.altKey);
+  if (o.cur && o.cur.F.key === u.F.key && o.cur.x === x && o.cur.y === y) return;
+  o.cur = { F:u.F, x, y }; wnDraw();
+});
+renderer.domElement.addEventListener('pointerdown', e => { if (winOp && e.button === 0) winOp.down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  const o = winOp; if (!o || e.button !== 0 || !o.down || busy) return;
+  const moved = Math.hypot(e.clientX - o.down[0], e.clientY - o.down[1]); o.down = null;
+  if (moved >= 5) return;                              // это был поворот камеры
+  const u = wnUnder(e);
+  if (!u) return;
+  if (u.err) return toast(u.err);
+  const [x, y] = wnSnap(u.F, u.x, u.y, e.altKey);
+  o.cur = { F:u.F, x, y }; wnDraw();
+  if (WN_OPT.adjust) o.pinned = true; else wnApply();
+});
+
+/* ======================= Примерка деталей в корпусе ======================= */
+// оси детали: x вправо и y вверх по стенке, z наружу. t — толщина стенки (z = 0 — её внешняя сторона)
+const pmB = (x, y, z0, z1, w, h) => ({ x, y, z0, z1, w, h }), pmC = (x, y, z0, z1, d) => ({ x, y, z0, z1, d });
+const pmNut = (body, bush, out, extra = []) => t => [body(t), pmC(0, 0, -t, out, bush), ...extra];
+const pmFlange = (fl, fh, body, depth) => () => [pmC(0, 0, 0, fh, fl), pmC(0, 0, -depth, 0, body)];
+const pmKnob = z => [pmC(0, 0, 3, z, 6), pmC(0, 0, z - 4, z + 12, 20)];
+const pmPcb = (w, h, extra) => () => [pmB(0, 0, 0, 1.6, w, h), ...extra];
+const PM_PANEL = {
+  lcd1602:t => [pmB(0, 0, -t, -t + 7, 71, 24), pmB(0, 0, -t - 1.6, -t, 80, 36), pmB(0, 0, -t - 11, -t - 1.6, 42, 19)],
+  lcd2004:t => [pmB(0, 0, -t, -t + 9, 97, 40), pmB(0, 0, -t - 1.6, -t, 98, 60), pmB(0, 0, -t - 11, -t - 1.6, 42, 19)],
+  oled096:t => [pmB(0, 0, -t - 1.6, -t, 26.7, 19.3), pmB(0, 0, -t - 3, -t - 1.6, 27, 27), pmB(0, 11.5, -t - 12, -t - 3, 10, 2.5)],
+  oled13:t => [pmB(0, 0, -t - 1.6, -t, 34.5, 23), pmB(0, 0, -t - 3, -t - 1.6, 35.4, 33.5), pmB(0, 14.5, -t - 12, -t - 3, 10, 2.5)],
+  tm1637:t => [pmB(0, 0, -t, -t + 7, 30, 14), pmB(0, 0, -t - 1.6, -t, 42, 24), pmB(17, 0, -t - 11, -t - 1.6, 3, 11)],
+  ec11:pmNut(t => pmB(0, 0, -t - 7, -t, 12, 13.5), 7, 6, pmKnob(12)),
+  pot:pmNut(t => pmC(0, 0, -t - 10, -t, 17), 7, 6, pmKnob(12)),
+  tmini:pmNut(t => pmB(0, 0, -t - 14, -t, 8, 13.2), 6, 8, [pmC(0, 0, 8, 18, 3)]),
+  tbig:pmNut(t => pmB(0, 0, -t - 24, -t, 17, 29), 12, 11, [pmC(0, 0, 11, 30, 5)]),
+  kcd11:() => [pmB(0, 0, 0, 2.5, 15, 10.5), pmB(0, 0, -15, 0, 13, 8.3)],
+  kcd1:() => [pmB(0, 0, 0, 3, 21, 15), pmB(0, 0, -17, 0, 19, 12.8)],
+  kcdr:pmFlange(23, 3, 20, 18), b7:pmFlange(10, 6, 7, 15), b12:pmFlange(14, 5, 12, 22), b16:pmFlange(18, 6, 16, 28), b19:pmFlange(22, 5, 19, 28), b24:pmFlange(27.5, 5, 24, 32), b30:pmFlange(33, 5, 30, 32),
+  led3:t => [pmC(0, 0, -t - 1, -t, 3.8), pmC(0, 0, -t, -t + 4.5, 3), pmB(0, 0, -t - 18, -t - 1, 3, 1)],
+  led5:t => [pmC(0, 0, -t - 1, -t, 5.8), pmC(0, 0, -t, -t + 7, 5), pmB(0, 0, -t - 18, -t - 1, 3, 1)],
+  ledh:pmFlange(10, 4, 8, 14),
+  usbc:t => [pmB(0, 0, -t - 6, 0, 9, 3.3), pmB(0, -2.4, -t - 14, -t, 15, 1.5)],
+  micro:t => [pmB(0, 0, -t - 5, 0, 8, 3), pmB(0, -2.3, -t - 13, -t, 14, 1.5)],
+  usba:t => [pmB(0, 0, -t - 12, 0, 13.1, 5.7), pmB(0, -3.6, -t - 22, -t, 18, 1.5)],
+  usbb:t => [pmB(0, 0, -t - 14, 0, 12, 11), pmB(0, -6.2, -t - 24, -t, 20, 1.5)],
+  dc:pmNut(t => pmC(0, 0, -t - 14, -t, 11), 8, 2, [pmC(0, 0, 0, 2, 11)]),
+  dc12:pmNut(t => pmC(0, 0, -t - 18, -t, 15), 11.8, 3, [pmC(0, 0, 0, 3, 15)]),
+  jack35:pmNut(t => pmB(0, 0, -t - 14, -t, 10, 10), 6, 2, [pmC(0, 0, 0, 2, 8)]),
+  banana:pmFlange(11, 8, 8, 20), bnc:t => [pmC(0, 0, 0, 12, 9.6), pmC(0, 0, -t - 10, -t, 14)],
+  sma:t => [pmC(0, 0, 0, 9, 6.3), pmC(0, 0, -t - 8, -t, 9)], rca:t => [pmC(0, 0, 0, 10, 8.3), pmC(0, 0, -t - 12, -t, 11)],
+  so239:() => [pmB(0, 0, 0, 2, 25, 25), pmC(0, 0, 2, 14, 15.8), pmC(0, 0, -12, 0, 16)],
+  c14:() => [pmB(0, 0, 0, 3, 48, 22.5), pmB(0, 0, -20, 0, 27, 19.5)],
+  fuse:pmFlange(15, 4, 12, 35),
+  round:(t, o) => [pmC(0, 0, -t - 10, 2, o.d)], rect:(t, o) => [pmB(0, 0, -t - 10, 2, o.w, o.h)]
+};
+// то, что лежит на дне: z = 0 — поверхность, на которой стоит деталь
+const PM_FLOOR = {
+  'Платы':{
+    uno:{ n:'Arduino Uno', lift:6, f:pmPcb(68.6, 53.4, [pmB(-30, 12, 1.6, 12.6, 16, 12), pmB(-29, -18, 1.6, 12.6, 14, 9), pmB(2, 24, 1.6, 10, 46, 2.5), pmB(4, -24, 1.6, 10, 40, 2.5), pmB(8, -6, 1.6, 6, 36, 10)]) },
+    nano:{ n:'Arduino Nano', lift:4, f:pmPcb(45, 18, [pmB(-20, 0, 1.6, 5.6, 9, 8), pmB(4, 0, 1.6, 4, 24, 14)]) },
+    esp32:{ n:'ESP32 DevKit', lift:4, f:pmPcb(52, 28, [pmB(-23, 0, 1.6, 4.6, 6, 8), pmB(12, 0, 1.6, 5, 25, 18)]) },
+    rpi:{ n:'Raspberry Pi', lift:5, f:pmPcb(85, 56, [pmB(34, -18, 1.6, 15, 21, 16), pmB(34, 1, 1.6, 17, 17.5, 15), pmB(34, 19, 1.6, 17, 17.5, 15), pmB(-10, 24, 1.6, 10, 51, 5)]) },
+    bread:{ n:'Макетная плата 400 точек', lift:0, f:() => [pmB(0, 0, 0, 9, 83, 55)] },
+    relay:{ n:'Модуль реле (1 канал)', lift:4, f:pmPcb(50, 26, [pmB(-4, 0, 1.6, 17, 19, 15.5), pmB(19, 0, 1.6, 12, 9, 16)]) } },
+  'Питание':{
+    aa2:{ n:'Отсек 2 × AA', lift:0, f:() => [pmB(0, 0, 0, 16, 58, 32)] }, aa4:{ n:'Отсек 4 × AA', lift:0, f:() => [pmB(0, 0, 0, 16, 58, 63)] },
+    li1:{ n:'Отсек 1 × 18650', lift:0, f:() => [pmB(0, 0, 0, 20, 77, 21)] }, li2:{ n:'Отсек 2 × 18650', lift:0, f:() => [pmB(0, 0, 0, 20, 77, 41)] },
+    krona:{ n:'«Крона» с клипсой', lift:0, f:() => [pmB(-4.5, 0, 0, 17.5, 48.5, 26.5), pmB(24.5, 0, 2, 15.5, 9.5, 22)] } },
+  'Прочее':{
+    sp40:{ n:'Динамик ⌀ 40', lift:0, f:() => [pmC(0, 0, 0, 2, 40), pmC(0, 0, 2, 6, 24)] }, sp50:{ n:'Динамик ⌀ 50', lift:0, f:() => [pmC(0, 0, 0, 3, 50), pmC(0, 0, 3, 17, 30)] },
+    fan:{ n:'Вентилятор 40 × 40 × 10', lift:0, f:() => [pmB(0, 0, 0, 10, 40, 40)] }, fan20:{ n:'Вентилятор 40 × 40 × 20', lift:0, f:() => [pmB(0, 0, 0, 20, 40, 40)] },
+    box:{ n:'Свой брусок', lift:0, f:(o) => [pmB(0, 0, 0, o.d, o.w, o.h)] } }
+};
+const pmFloorDef = k => k.startsWith('my_') ? (() => { const b = PB_SAVED.find(x => 'my_' + x.name === k); return b && { n:b.name, lift:6, f:pmPcb(b.W, b.H, [pmB(0, 0, 1.6, 11.6, b.W * 0.7, b.H * 0.7)]) }; })() : Object.assign({}, ...Object.values(PM_FLOOR))[k];
+const pmIsPanel = k => k in PM_PANEL && k in WN_ALL;
+const pmName = p => pmIsPanel(p.kind) ? WN_ALL[p.kind].n : pmFloorDef(p.kind)?.n || 'деталь';
+let PML = [];                                           // расставленные детали: { kind, p, n, rot, t, lift, w, h, d, host, auto }
+try { const a = JSON.parse(localStorage.getItem('m3d.fitting') || '[]'); if (Array.isArray(a)) PML = a.filter(p => p && p.p && p.n && (pmIsPanel(p.kind) || pmFloorDef(p.kind))); } catch (_) {}
+const pmSave = () => { try { localStorage.setItem('m3d.fitting', JSON.stringify(PML.slice(0, 80))); } catch (_) {} };
+let PM = null;
+const PM_EPS = 0.5;
+const pmPrims = p => pmIsPanel(p.kind) ? PM_PANEL[p.kind](p.t, p) : pmFloorDef(p.kind).f(p).map(q => ({ ...q, z0:q.z0 + p.lift, z1:q.z1 + p.lift }));
+function pmMatrix(p){                                    // оси детали → мир
+  const n = new THREE.Vector3(...p.n).normalize();
+  const u = Math.abs(n.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(n).normalize(), v = n.clone().cross(u).normalize();
+  return new THREE.Matrix4().makeBasis(u, v, n).setPosition(...p.p).multiply(new THREE.Matrix4().makeRotationZ(p.rot * Math.PI / 180));
+}
+function pmBody(prims, M, grow = 0){
+  let acc = null;
+  for (const q of prims) {
+    const h = q.z1 - q.z0 + 2 * grow;
+    const m = q.d ? mvMF.Manifold.cylinder(h, q.d / 2 + grow, q.d / 2 + grow, 40) : mvMF.Manifold.cube([q.w + 2 * grow, q.h + 2 * grow, h]).translate([-q.w / 2 - grow, -q.h / 2 - grow, 0]);
+    const s = m.translate([q.x, q.y, q.z0 - grow]); m.delete();
+    if (!acc) acc = s; else { const t = acc.add(s); acc.delete(); s.delete(); acc = t; }
+  }
+  const out = acc.transform(M.elements); acc.delete(); return out;
+}
+const pmMeet = (A, B) => { const x = A.intersect(B), v = x.isEmpty() ? 0 : x.volume(); return { v, x }; };
+function pmFree(o){ if (!o) return; o.body?.delete(); o.big?.delete(); if (o.mesh) { PM.g.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.dispose(); } }
+function pmMake(p){                                      // тело и сетка одной детали
+  const M = pmMatrix(p), prims = pmPrims(p), body = pmBody(prims, M), big = pmBody(prims, M, 1);
+  const mesh = mvMesh(body, new THREE.MeshStandardMaterial({ color:pmIsPanel(p.kind) ? 0xd8b25a : 0x3fa66b, roughness:.7, flatShading:true }));
+  const o = { p, body, big, mesh }; mesh.userData.tr = o; PM.g.add(mesh); return o;
+}
+function pmCheck(){
+  const bad = new Set(), near = new Set(), msgs = [], L = PM.items;
+  for (const m of [...PM.red.children]) { PM.red.remove(m); m.geometry.dispose(); }
+  const red = x => { const m = mvMesh(x, PM.redMat); m.renderOrder = 40; PM.red.add(m); };
+  const tag = o => '№' + (L.indexOf(o) + 1) + ' ' + pmName(o.p);
+  L.forEach((a, i) => {
+    for (let j = i + 1; j < L.length; j++) {
+      const b = L[j], r = pmMeet(a.body, b.body);
+      if (r.v > PM_EPS) { red(r.x); bad.add(a).add(b); msgs.push(['bad', `${tag(a)} упирается в ${tag(b)}`, i]); }
+      else { const q = pmMeet(a.big, b.body); if (q.v > PM_EPS) { near.add(a).add(b); msgs.push(['near', `${tag(a)} и ${tag(b)} впритык (меньше 1 мм)`, i]); } q.x.delete(); }
+      r.x.delete();
+    }
+    let v = 0;
+    for (const s of PM.cases) { const r = pmMeet(a.body, s.body); if (r.v > PM_EPS) { v += r.v; red(r.x); } r.x.delete(); }
+    if (v) { bad.add(a); msgs.push(['bad', `${tag(a)} врезается в стенку или деталь корпуса`, i]); }
+  });
+  L.forEach(o => { o.mesh.material.color.setHex(bad.has(o) ? 0xe0453a : near.has(o) ? 0xe8922e : pmIsPanel(o.p.kind) ? 0xd8b25a : 0x3fa66b); o.mesh.material.emissive.setHex(o === PM.sel ? 0x2b5a8a : 0); });
+  PM.msgs = msgs; pmList();
+}
+function pmList(){
+  const el = PM.el.querySelector('#pmNow'), m = PM.msgs;
+  el.innerHTML = !PM.items.length ? 'Пока ничего не стоит. Выберите деталь и нажмите «Поставить».'
+    : m.length ? m.map(([c, t, i]) => `<button type="button" class="pmmsg ${c}" data-i="${i}">${esc(t)}</button>`).join('')
+    : '<span class="ok">Всё помещается: ничего не упирается</span>' + (PM.cases.length ? '' : '<br>Стенки на столе не найдены');
+  const s = PM.sel, box = PM.el.querySelector('#pmSel');
+  if (!s) { box.innerHTML = ''; return; }
+  const p = s.p, num = (k, l, step = 1) => `<label>${l}<input type="number" data-f="${k}" value="${r2(p[k])}" step="${step}"></label>`;
+  box.innerHTML = `<div class="pmh"><b>№${PM.items.indexOf(s) + 1}</b> ${esc(pmName(p))}</div>
+    <div class="mvrow"><button type="button" data-a="l">←</button><button type="button" data-a="r">→</button><button type="button" data-a="u">↑</button><button type="button" data-a="d">↓</button><button type="button" data-a="rot">↻ 90</button><button type="button" data-a="del">Убрать</button></div>
+    <div class="mvrow pmn">${pmIsPanel(p.kind) ? '' : num('lift', 'Над дном, мм', 0.5)}${p.kind === 'box' || p.kind === 'rect' ? num('w', 'Ширина') + num('h', 'Глубина') : ''}${p.kind === 'box' ? num('d', 'Высота') : ''}${p.kind === 'round' ? num('d', 'Диаметр') : ''}</div>`;
+}
+function pmRefresh(o){                                   // пересобрать деталь после изменения
+  const i = PM.items.indexOf(o), n = pmMake(o.p); pmFree(o); PM.items[i] = n; if (PM.sel === o) PM.sel = n; pmSave(); pmCheck(); return n;
+}
+function pmRemove(o){ PM.items.splice(PM.items.indexOf(o), 1); PML.splice(PML.indexOf(o.p), 1); pmFree(o); PM.sel = null; pmSave(); pmCheck(); }
+function pmSee(on){                                      // прозрачные стенки
+  for (const [m, mat] of PM.swap) { m.material.dispose(); m.material = mat; } PM.swap = [];
+  if (on) for (const it of PM.shown) for (const m of meshesOf(it)) { PM.swap.push([m, m.material]); const g = m.material.clone(); g.transparent = true; g.opacity = 0.28; g.depthWrite = false; m.material = g; }
+}
+/* --- стенка под курсором: грань, точка, отверстия --- */
+function pmHoles(T, f, F){                               // середины отверстий грани (внутренние контуры)
+  const next = new Map();
+  for (const e of T.edges.values()) if (e.tris.some(t => T.faceOf[t] === f) && !e.tris.every(t => T.faceOf[t] === f)) for (const [a, b] of [[e.a, e.b], [e.b, e.a]]) { if (!next.has(a)) next.set(a, []); next.get(a).push(b); }
+  const seen = new Set(), loops = [];
+  for (const v0 of next.keys()) {
+    if (seen.has(v0)) continue;
+    const st = [v0], c = [Infinity, -Infinity, Infinity, -Infinity]; seen.add(v0);
+    while (st.length) {
+      const v = st.pop(), d = tv(T, v).sub(F.O), x = d.dot(F.u), y = d.dot(F.v);
+      c[0] = Math.min(c[0], x); c[1] = Math.max(c[1], x); c[2] = Math.min(c[2], y); c[3] = Math.max(c[3], y);
+      for (const w of next.get(v)) if (!seen.has(w)) { seen.add(w); st.push(w); }
+    }
+    loops.push({ x:(c[0] + c[1]) / 2, y:(c[2] + c[3]) / 2, w:c[1] - c[0], h:c[3] - c[2] });
+  }
+  loops.sort((a, b) => b.w * b.h - a.w * a.h); loops.shift();      // самый большой — край грани
+  return loops;
+}
+function pmFaceAt(e){
+  const found = fxHit(e), L = PM.face;
+  if (L) {                                                // курсор над отверстием той же стенки: луч прошёл бы насквозь
+    ray.setFromCamera(pointerNDC(e), camera);
+    const q = new THREE.Vector3();
+    if (ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(L.n, L.O), q)) {
+      const d = q.clone().sub(L.O), x = d.dot(L.u), y = d.dot(L.v), h = L.holes.find(h => Math.abs(x - h.x) <= h.w / 2 && Math.abs(y - h.y) <= h.h / 2);
+      if (h && (!found || found.distance > ray.ray.origin.distanceTo(q) - 0.05)) return { F:L, x:h.x, y:h.y };
+    }
+  }
+  if (!found) return null;
+  const item = topItem(found.object); if (!faceItemOk(item) || triCount(item) > FX_MAX_TRIS) return null;
+  item.updateMatrixWorld(true);
+  const key = item.geometry.uuid;
+  if (!PM.topo.has(key)) PM.topo.set(key, TOPO.build(worldTris([item])));
+  const T = PM.topo.get(key), pk = pickSub(e, T, item, ['face']); if (!pk) return null;
+  const G = T.faces[pk.f]; if (!G?.planar) return null;
+  if (!L || L.key !== key + ':' + pk.f) {
+    const n = new THREE.Vector3(...G.n).normalize();
+    const u = Math.abs(n.z) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(n).normalize(), v = n.clone().cross(u).normalize();
+    const F = { key:key + ':' + pk.f, item, n, u, v, O:tv(T, T.vid[G.tris[0] * 3]) };
+    F.holes = pmHoles(T, pk.f, F); PM.face = F;
+  }
+  const F = PM.face, d = pk.p.clone().sub(F.O); let x = d.dot(F.u), y = d.dot(F.v);
+  const h = F.holes.find(h => Math.abs(x - h.x) <= h.w / 2 + 2 && Math.abs(y - h.y) <= h.h / 2 + 2);
+  if (h) { x = h.x; y = h.y; } else if (!e.altKey) { x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2; }
+  return { F, x, y };
+}
+function pmThick(p, targets){                            // толщина стенки рядом с вырезом
+  const P = WN_ALL[p.kind], M = pmMatrix(p), w = (p.kind === 'rect' ? p.w : P.d || P.w) / 2 + 1, h = (p.kind === 'rect' ? p.h : P.d || P.h) / 2 + 1;
+  const dir = new THREE.Vector3(...p.n).negate(), meshes = targets.flatMap(meshesOf), sides = meshes.map(m => m.material.side), got = [];
+  meshes.forEach(m => m.material.side = THREE.DoubleSide);
+  for (const [a, b] of [[w, 0], [-w, 0], [0, h], [0, -h], [w * 0.75, h * 0.75], [-w * 0.75, -h * 0.75]]) {
+    wnRay.set(new THREE.Vector3(a, b, -0.02).applyMatrix4(M), dir);
+    const hit = wnRay.intersectObjects(meshes, false)[0]; if (hit) got.push(hit.distance + 0.02);
+  }
+  meshes.forEach((m, i) => m.material.side = sides[i]);
+  got.sort((a, b) => a - b);
+  const t = got.length ? got[got.length >> 2] : 2;
+  return Math.round(Math.min(t, 8) * 100) / 100;
+}
+const pmWorld = (F, x, y) => F.O.clone().addScaledVector(F.u, x).addScaledVector(F.v, y);
+function pmNewPart(kind, at){
+  const P = WN_ALL[kind], def = pmIsPanel(kind) ? null : pmFloorDef(kind);
+  const p = { kind, p:pmWorld(at.F, at.x, at.y).toArray().map(v => Math.round(v * 1000) / 1000), n:at.F.n.toArray(), rot:0, t:2, lift:def ? def.lift : 0,
+    w:kind === 'box' ? 30 : kind === 'rect' ? WN_OPT.w : 0, h:kind === 'box' ? 20 : kind === 'rect' ? WN_OPT.h : 0, d:kind === 'box' ? 15 : kind === 'round' ? WN_OPT.d : 0 };
+  if (pmIsPanel(kind)) p.t = pmThick(p, [at.F.item]);
+  return p;
+}
+function pmGhost(p){
+  if (PM.ghost) { PM.g.remove(PM.ghost); PM.ghost.geometry.dispose(); PM.ghost.material.dispose(); PM.ghost = null; }
+  if (!p) return;
+  const b = pmBody(pmPrims(p), pmMatrix(p)); PM.ghost = mvMesh(b, new THREE.MeshBasicMaterial({ color:0x2ee6a6, transparent:true, opacity:.55, depthTest:false })); b.delete(); PM.ghost.renderOrder = 60; PM.g.add(PM.ghost);
+}
+function pmPick(e){
+  ray.setFromCamera(pointerNDC(e), camera);
+  const h = ray.intersectObjects(PM.items.map(o => o.mesh), false)[0]; return h ? h.object.userData.tr : null;
+}
+function fittingStop(){
+  if (!PM) return; const t = PM; pmSee(false); pmGhost(null);
+  for (const m of [...t.red.children]) m.geometry.dispose();
+  for (const o of t.items) pmFree(o);
+  for (const c of t.cases) c.body.delete();
+  PM = null; scene.remove(t.g); t.redMat.dispose(); t.el.remove(); vp.classList.remove('placing'); cv.style.cursor = '';
+}
+async function fittingStart(){
+  if (PM) return fittingStop();
+  closeModal(); closeMenu(); cancelModes(); select(null); toast('Готовлю примерку…');
+  await mvEngine();
+  if (PM) return;
+  if (!mvMF) return toast('Для примерки нужен быстрый движок (нужен интернет)');
+  const shown = objects.children.filter(o => o.visible && mvMeshes(o).length);
+  const opts = (list) => list.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
+  const el = document.createElement('div'); el.id = 'mvPanel'; el.className = 'pmp';
+  el.innerHTML = `<div class="mvt"><b>Примерка деталей</b><button type="button" data-a="x" title="Закрыть">✕</button></div>
+    <div class="mvrow"><select id="pmKind" style="flex:1;min-width:0">${Object.entries(WN).map(([g, l]) => `<optgroup label="На стенку: ${g.toLowerCase()}">${opts(Object.entries(l).filter(([k]) => pmIsPanel(k)).map(([k, v]) => [k, v.n]))}</optgroup>`).join('')}${Object.entries(PM_FLOOR).map(([g, l]) => `<optgroup label="Внутрь: ${g.toLowerCase()}">${opts(Object.entries(l).map(([k, v]) => [k, v.n]))}</optgroup>`).join('')}${PB_SAVED.length ? `<optgroup label="Мои платы">${opts(PB_SAVED.map(b => ['my_' + b.name, b.name]))}</optgroup>` : ''}</select><button type="button" class="pri" data-a="add">Поставить</button></div>
+    <label class="mvrow"><input type="checkbox" id="pmSee" checked> прозрачные стенки</label>
+    <div id="pmNow"></div><div id="pmSel"></div>
+    <div class="mvrow"><button type="button" data-a="all">Убрать все</button></div>
+    <div class="mvm">Модели приблизительные, в печать и STL не попадают. Оставьте ещё место для проводов.</div>`;
+  document.getElementById('props').parentElement.appendChild(el);
+  const g = new THREE.Group(), red = new THREE.Group(); g.add(red); scene.add(g);
+  PM = { el, g, red, shown, items:[], cases:[], swap:[], msgs:[], sel:null, place:null, ghost:null, face:null, drag:null, down:null, topo:new Map(),
+    redMat:new THREE.MeshBasicMaterial({ color:0xff2020, transparent:true, opacity:.9, depthTest:false, side:THREE.DoubleSide }) };
+  for (const o of shown) { const body = mvBody(o); if (body) PM.cases.push({ body, item:o }); }
+  // вырез, который отменили (на его месте снова стенка), убирает и свою деталь
+  PML = PML.filter(p => {
+    if (!p.auto) return true;
+    const n = new THREE.Vector3(...p.n), from = new THREE.Vector3(...p.p).addScaledVector(n, 0.3);
+    const meshes = shown.flatMap(meshesOf), sides = meshes.map(m => m.material.side); meshes.forEach(m => m.material.side = THREE.DoubleSide);
+    wnRay.set(from, n.clone().negate()); const hit = wnRay.intersectObjects(meshes, false)[0];
+    meshes.forEach((m, i) => m.material.side = sides[i]);
+    return !!hit && Math.abs(hit.distance - 0.3) > 0.05;
+  });
+  for (const p of PML) PM.items.push(pmMake(p));
+  pmSee(true); pmSave();
+  el.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.classList.contains('pmmsg')) { PM.sel = PM.items[+t.dataset.i]; return pmCheck(); }
+    const a = t.dataset.a, s = PM.sel;
+    if (a === 'x') return fittingStop();
+    if (a === 'add') { PM.place = el.querySelector('#pmKind').value; PM.sel = null; pmCheck(); vp.classList.add('placing'); return toast(pmIsPanel(PM.place) ? 'Щёлкните по стенке или по вырезу в ней' : 'Щёлкните по дну, куда поставить'); }
+    if (a === 'all') { for (const o of PM.items) pmFree(o); PM.items = []; PML = []; PM.sel = null; pmSave(); return pmCheck(); }
+    if (!s) return;
+    if (a === 'del') return pmRemove(s);
+    if (a === 'rot') s.p.rot = (s.p.rot + 90) % 360;
+    else {
+      const M = pmMatrix({ ...s.p, rot:0 }), d = { l:[-0.5, 0], r:[0.5, 0], u:[0, 0.5], d:[0, -0.5] }[a], k = e.shiftKey ? 10 : 1;
+      s.p.p = new THREE.Vector3(d[0] * k, d[1] * k, 0).applyMatrix4(M).toArray();
+    }
+    s.p.auto = false; pmRefresh(s);
+  });
+  el.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'pmSee') return pmSee(t.checked);
+    const k = t.dataset.f, s = PM.sel; if (!k || !s) return;
+    const x = parseFloat(t.value); if (!Number.isFinite(x) || x < 0 || x > 300 || (k !== 'lift' && x < 1)) return pmList();
+    s.p[k] = x; pmRefresh(s);
+  });
+  el.addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); });
+  pmCheck();
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!PM || e.button !== 0) return;
+  PM.down = [e.clientX, e.clientY];
+  if (PM.place) return;
+  const o = pmPick(e); if (!o) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  PM.sel = o; pmCheck();
+  const n = new THREE.Vector3(...o.p.n), start = new THREE.Vector3(...o.p.p);
+  ray.setFromCamera(pointerNDC(e), camera);
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, start), q = new THREE.Vector3();
+  if (ray.ray.intersectPlane(plane, q)) PM.drag = { o, plane, off:start.clone().sub(q), start, moved:false };
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+}, true);
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!PM) return;
+  const d = PM.drag;
+  if (d) {
+    e.stopImmediatePropagation(); ray.setFromCamera(pointerNDC(e), camera);
+    const q = new THREE.Vector3(); if (!ray.ray.intersectPlane(d.plane, q)) return;
+    const move = q.add(d.off).sub(d.start); if (!e.altKey) move.set(...move.toArray().map(v => Math.round(v * 2) / 2));
+    if (!d.moved && move.length() < 0.5) return;
+    d.moved = true; d.o.p.p = d.start.clone().add(move).toArray();
+    d.o.mesh.position.copy(d.start.clone().add(move).sub(d.at || d.start));
+    return;
+  }
+  if (PM.place && !e.buttons) { const at = pmFaceAt(e); pmGhost(at ? pmNewPart(PM.place, at) : null); }
+}, true);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!PM || e.button !== 0) return;
+  const d = PM.drag;
+  if (d) {
+    e.stopImmediatePropagation(); PM.drag = null; PM.down = null; try { cv.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (d.moved) { d.o.p.auto = false; pmRefresh(d.o); }
+    return;
+  }
+  const still = PM.down && Math.hypot(e.clientX - PM.down[0], e.clientY - PM.down[1]) < 5; PM.down = null;
+  if (!still) return;
+  if (PM.place) {
+    const at = pmFaceAt(e); if (!at) return toast('Щёлкните по плоской стенке или дну');
+    const p = pmNewPart(PM.place, at); PML.push(p); pmGhost(null); PM.place = null; vp.classList.remove('placing');
+    const o = pmMake(p); PM.items.push(o); PM.sel = o; pmSave(); pmCheck();
+  } else if (PM.sel) { PM.sel = null; pmCheck(); }
+}, true);
+document.getElementById('toolbar').addEventListener('click', () => { if (PM) fittingStop(); }, true);
+
+/* ======================= Детали антенн: диполь, изоляторы, балун, кольца ======================= */
+const AN_RINGS = {   // наружный, внутренний диаметр, высота (мм); al — нГн на виток² для материала из названия
+  ft37:{ n:'FT37-43', od:9.5, id:4.75, h:3.2, al:350 }, ft50:{ n:'FT50-43', od:12.7, id:7.15, h:4.8, al:523 }, ft82:{ n:'FT82-43', od:21, id:13.1, h:6.4, al:557 },
+  ft114:{ n:'FT114-43', od:29, id:19, h:7.5, al:603 }, ft140:{ n:'FT140-43', od:35.6, id:23, h:12.7, al:885 }, ft240:{ n:'FT240-43', od:61, id:35.6, h:12.7, al:1240 },
+  t50:{ n:'T50-2 (красное)', od:12.7, id:7.7, h:4.8, al:4.9 }, t68:{ n:'T68-2 (красное)', od:17.5, id:9.4, h:4.8, al:5.7 }, t106:{ n:'T106-2 (красное)', od:26.9, id:14.5, h:11.1, al:13.5 },
+  t130:{ n:'T130-2 (красное)', od:33, id:19.8, h:11.1, al:11 }, t200:{ n:'T200-2 (красное)', od:50.8, id:31.8, h:14, al:12 },
+  custom:{ n:'Свой размер', al:0 }
+};
+const AN_CONN = {   // d — отверстие, f — сторона квадрата под фланец, h — винты фланца
+  so239:{ n:'SO-239 (УВЧ)', d:16.4, f:25.4, h:18 }, n:{ n:'N-разъём', d:16.4, f:25.4, h:18.4 }, bnc:{ n:'BNC', d:9.9, f:15 }, sma:{ n:'SMA', d:6.6, f:11 }, gland:{ n:'Кабель напрямую (гермоввод PG9)', d:15.6, f:23 }
+};
+const AN_DEF = { kind:'node', f:7.1, conn:'so239', wire:2, rope:5, ring:'ft240', od:36, id:23, rh:13, turns:12, len:70, iw:18, th:7, count:2, al:0 };
+let ANT = { ...AN_DEF };
+try { ANT = { ...ANT, ...(JSON.parse(localStorage.getItem('m3d.antenna') || '{}') || {}) }; } catch (_) {}
+const anRing = o => o.ring === 'custom' ? { n:'кольцо', od:o.od, id:o.id, h:o.rh, al:o.al } : AN_RINGS[o.ring] || AN_RINGS.ft240;
+const anAlongY = (u, v, w) => [v, w, u];               // выдавливание вдоль Y: u → Z, v → X
+function anCheck(o){
+  if (!(o.wire >= 0.3 && o.wire <= 5)) return 'Провод — от 0,3 до 5 мм';
+  if ((o.kind === 'balun' || o.kind === 'ring') && o.ring === 'custom' && !(o.od >= 8 && o.od <= 90 && o.id >= 3 && o.id <= o.od - 3 && o.rh >= 2 && o.rh <= 40)) return 'Кольцо: наружный 8–90 мм, внутренний меньше наружного хотя бы на 3 мм, высота 2–40 мм';
+  if (o.kind === 'ring' && !(o.turns >= 3 && o.turns <= 80)) return 'Витков — от 3 до 80';
+  if (o.kind === 'ring') {
+    const L = 2 * Math.PI * (anRing(o).id / 2 - anRingT(o)), max = Math.floor(L / (anSlotW(o) + 0.6));
+    if (Math.round(o.turns) > max) return max >= 3 ? `Внутри кольца не помещается ${Math.round(o.turns)} канавок: не больше ${max}, или возьмите провод тоньше`
+      : `Для такого маленького кольца провод ${o.wire} мм слишком толстый: возьмите 0,5 мм или тоньше`;
+  }
+  if (o.kind === 'insul' && !(o.len >= 35 && o.len <= 160 && o.iw >= 10 && o.iw <= 40 && o.th >= 4 && o.th <= 15)) return 'Изолятор: длина 35–160, ширина 10–40, толщина 4–15 мм';
+  if (o.kind === 'insul' && !(o.rope >= 2 && o.rope <= Math.min(10, o.iw - 6))) return `Верёвка — от 2 до ${Math.min(10, o.iw - 6)} мм`;
+  return '';
+}
+function anBoxSize(o){
+  const c = AN_CONN[o.conn], T = 3, lid = 3;
+  if (o.kind === 'node') return { c, T, lid, W:Math.max(36, c.f + 14), H:Math.max(36, c.f + 8), D:Math.max(28, c.f + 3), ring:null };
+  const r = anRing(o), w = o.wire, W = Math.max(c.f + 14, Math.ceil(r.od + 4 * w + 14)), H = Math.ceil(r.od + 4 * w + 22), D = Math.ceil(Math.max(c.f + 3, r.h + 4 * w + 10));
+  const post = r.id - 4 * w - 1;
+  return { c, T, lid, W, H, D, ring:r, post:post >= 5 ? Math.min(post, 24) : 0, cy:6 };
+}
+const anScrews = B => [-1, 1].flatMap(i => [-1, 1].map(j => [i * (B.W / 2 - 3.6), j * (B.H / 2 - 3.6)]));
+async function anBoxModel(o){                          // коробка: задняя стенка на столе, открыта вверх; разъём снизу (−Y)
+  const B = anBoxSize(o), { W, H, D, T, c } = B, OW = W + 2 * T, OH = H + 2 * T, Z = T + D, add = [], sub = [];
+  const base = cbBool(cbPrism(cbRect(OW, OH, 4), [], 0, Z), [cbPrism(cbRect(W, H, 2), [], T, Z + 1)], 'sub');
+  for (const [x, y] of anScrews(B)) { add.push(csCyl(x, y, 3.8, T - 0.2, Z - 2.6)); sub.push(csCyl(x, y, 1.25, Z - 14, Z + 1)); }
+  // ушки для провода антенны: по бокам, провод продевается в два отверстия — натяг не идёт на клеммы
+  const lugT = Math.max(7, o.wire * 2 + 3), wr = o.wire / 2 + 0.4;
+  for (const s of [-1, 1]) {
+    const x0 = s * (OW / 2 - 1), x1 = s * (OW / 2 + 24), lug = cbHull([[x0, -9], [x0, 9], ...cbCircle(x1 - s * 6, 0, 6, 32)]);
+    add.push(cbPrism(lug, [cbCircle(s * (OW / 2 + 7), 0, wr, 24), cbCircle(s * (OW / 2 + 17), 0, wr, 24)], 0, lugT));
+    sub.push(cbPrism(cbCircle(0, T + D * 0.68, 2.15, 24), [], ...(s > 0 ? [W / 2 - 1, OW / 2 + 1] : [-OW / 2 - 1, -W / 2 + 1]), cbAlongX));   // клемма М4
+  }
+  const eye = cbHull([[-10, OH / 2 - 1], [10, OH / 2 - 1], ...cbCircle(0, OH / 2 + 10, 8, 40)]);       // подвес
+  add.push(cbPrism(eye, [cbCircle(0, OH / 2 + 10, Math.min(4.5, o.rope / 2 + 0.6), 32)], 0, Math.max(8, lugT)));
+  const zc = T + D / 2, wall = [-OH / 2 - 1, -H / 2 + 1];
+  sub.push(cbPrism(cbCircle(zc, 0, c.d / 2, 64), [], ...wall, anAlongY));
+  if (c.h) for (const a of [-1, 1]) for (const b of [-1, 1]) sub.push(cbPrism(cbCircle(zc + a * c.h / 2, b * c.h / 2, 1.6, 20), [], ...wall, anAlongY));
+  sub.push(cbPrism(cbCircle(T + 2.5, W / 2 - 8, 1.6, 20), [], ...wall, anAlongY));                    // слив конденсата
+  if (B.ring && B.post) { add.push(csCyl(0, B.cy, B.post / 2, T - 0.2, T + B.ring.h + 2 * o.wire + 1)); sub.push(csCyl(0, B.cy, 1.25, T + 0.5, T + B.ring.h + 2 * o.wire + 3)); }
+  return cbBool(await cbBool(await base, add, 'add'), sub, 'sub');
+}
+async function anLidModel(o){                          // крышка наружной стороной на стол, буртик вверх
+  const B = anBoxSize(o), { W, H, T, lid } = B, g = 0.25;
+  const plate = cbPrism(cbRect(W + 2 * T, H + 2 * T, 4), [], 0, lid);
+  const lip = cbPrism(cbRect(W - 2 * g, H - 2 * g, 2), [cbRect(W - 2 * g - 3, H - 2 * g - 3, 1)], lid - 0.2, lid + 2);
+  let pos = await cbBool(plate, [lip], 'add');
+  const sub = anScrews(B).flatMap(([x, y]) => [csCyl(x, y, 4.3, lid, lid + 4), csCyl(x, y, 1.7, -1, lid + 1), csCyl(x, y, 3.2, -1, 1.8)]);
+  return cbBool(pos, sub, 'sub');
+}
+async function anInsulModel(o){
+  const L = o.len, w = o.iw, t = o.th, hr = o.rope / 2 + 0.4, wr = Math.max(o.wire / 2 + 0.4, 1);
+  const xr = L / 2 - w / 2, xw = xr, hole = Math.max(hr, wr);
+  const outline = cbHull([...cbCircle(-xr, 0, w / 2, 48), ...cbCircle(xr, 0, w / 2, 48)]);
+  const base = cbPrism(outline, [cbCircle(-xw, 0, wr, 32), cbCircle(xr, 0, hr, 32)], 0, t);
+  // поперечные канавки удлиняют путь тока по поверхности
+  const inner = L - 2 * (w / 2 + hole + 4), n = Math.max(0, Math.floor(inner / 7)), sub = [];
+  for (let i = 0; i < n; i++) {
+    const x = -inner / 2 + inner / n * (i + 0.5), d = Math.min(1.4, t * 0.18), dw = Math.min(2.5, w * 0.12);
+    sub.push(btBox(x - 1.2, x + 1.2, -w, w, t - d, t + 1), btBox(x - 1.2, x + 1.2, -w, w, -1, d), btBox(x - 1.2, x + 1.2, w / 2 - dw, w, -1, t + 1), btBox(x - 1.2, x + 1.2, -w, -w / 2 + dw, -1, t + 1));
+  }
+  return sub.length ? cbBool(base, sub, 'sub') : base;
+}
+const anRingT = o => anRing(o).id < 10 ? 0.8 : 1.6;      // стенка насадки: на мелких кольцах тоньше
+const anSlotW = o => o.wire + 0.4;
+async function anRingModel(o){                         // половинка насадки на кольцо: дном на стол
+  const r = anRing(o), g = 0.25, T = anRingT(o), ro = r.od / 2 + g, ri = r.id / 2 - g, H = T + r.h / 2 - 0.3;
+  const Ro = ro + T, Ri = ri - T, N = Math.round(o.turns), sw = anSlotW(o), dp = Math.min(1, Math.max(0.5, o.wire * 0.5));
+  const base = cbPrism(cbCircle(0, 0, Ro, 120), [cbCircle(0, 0, Ri, 96)], 0, H);
+  const sub = [cbPrism(cbCircle(0, 0, ro, 120), [cbCircle(0, 0, ri, 96)], T, H + 1)];
+  for (let i = 0; i < N; i++) {
+    const a = 2 * Math.PI * i / N, c = Math.cos(a), s = Math.sin(a);
+    const radial = (r0, r1, z0, z1) => cbPrism([[r0, -sw / 2], [r1, -sw / 2], [r1, sw / 2], [r0, sw / 2]].map(([x, y]) => [x * c - y * s, x * s + y * c]), [], z0, z1);
+    sub.push(radial(Ri - 0.8, Ro + 0.8, -1, dp), radial(Ro - dp, Ro + 1.2, -0.9, H + 1), radial(Math.max(0.3, Ri - 1.2), Ri + dp, -0.8, H + 1));
+  }
+  return cbBool(base, sub, 'sub');
+}
+function anInfo(o){
+  const out = [];
+  if (o.kind === 'node' || o.kind === 'insul') {
+    if (o.f >= 0.5 && o.f <= 500) { const arm = 71.3 / o.f; out.push(`Диполь на ${o.f} МГц: каждое плечо <b>${arm >= 2 ? r2(arm) + ' м' : Math.round(arm * 100) + ' см'}</b>. Отрежьте с запасом и укорачивайте по КСВ-метру`); }
+  }
+  if (o.kind === 'node' || o.kind === 'balun') { const B = anBoxSize(o); out.push(`Коробка ${B.W + 2 * B.T} × ${B.H + 2 * B.T} × ${B.D + B.T + B.lid} мм и крышка. Крышка на 4 самореза М3 × 12, клеммы — болты М4`); }
+  if (o.kind === 'balun') { const B = anBoxSize(o); out.push(B.post ? 'Кольцо прижимается шайбой и саморезом к стойке в середине' : 'Кольцо маленькое — стойки нет, закрепите нейтральным герметиком'); }
+  if (o.kind === 'ring') {
+    const r = anRing(o), N = Math.round(o.turns);
+    out.push(`Кольцо ${r.od} × ${r.id} × ${r.h} мм, ${N} канавок. Печатаются две половинки`);
+    if (r.al > 0) { const L = r.al * N * N / 1000; out.push(`Индуктивность ${N} витков ≈ <b>${lcFmtL(L)}</b> (AL = ${r.al} нГн/вит², разброс до ±25%)`); }
+    out.push(`Провода около ${r2((N * (2 * r.h + r.od - r.id + 8 * o.wire) + 200) / 1000)} м на одну обмотку`);
+  }
+  if (o.kind === 'insul') out.push(`${o.count} шт. Отверстие ${r2(o.rope + 0.8)} мм под верёвку, другое под провод`);
+  if (o.kind !== 'ring') out.push('Для улицы печатайте из PETG или ASA с заполнением 100%: PLA на солнце быстро разрушается');
+  return out.map(t => `<div>${t}</div>`).join('');
+}
+function anDraw(g, o){
+  g.clearRect(0, 0, 340, 300); if (anCheck(o)) return;
+  const C = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, Math.max(0.5, r), 0, 7); g.fill(); };
+  const P = (pts, col) => { g.fillStyle = col; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.fill(); };
+  const cx = 170, cy = 150, bg = '#e8ecf2', main = '#8fb3d9', dark = '#5f83a8';
+  if (o.kind === 'node' || o.kind === 'balun') {
+    const B = anBoxSize(o), OW = B.W + 2 * B.T, OH = B.H + 2 * B.T, k = Math.min(310 / (OW + 50), 280 / (OH + 20)), y0 = cy + 9 * k;
+    const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(cx + x * k, y0 - (y + h) * k, w * k, h * k); };
+    R(-OW / 2 - 24, -8, OW + 48, 16, dark); for (const s of [-1, 1]) for (const d of [7, 17]) C(cx + s * (OW / 2 + d) * k, y0, (o.wire / 2 + 0.4) * k, bg);
+    P([[cx - 10 * k, y0 - (OH / 2) * k], [cx - 8 * k, y0 - (OH / 2 + 14) * k], [cx + 8 * k, y0 - (OH / 2 + 14) * k], [cx + 10 * k, y0 - (OH / 2) * k]], dark); C(cx, y0 - (OH / 2 + 10) * k, 3.5 * k, bg);
+    R(-OW / 2, -OH / 2, OW, OH, main); R(-B.W / 2, -B.H / 2, B.W, B.H, bg);
+    for (const [x, y] of anScrews(B)) { C(cx + x * k, y0 - y * k, 3.8 * k, main); C(cx + x * k, y0 - y * k, 1.3 * k, bg); }
+    if (B.ring) { const ry = y0 - B.cy * k; C(cx, ry, B.ring.od / 2 * k, '#4a4d55'); C(cx, ry, B.ring.id / 2 * k, bg); if (B.post) C(cx, ry, B.post / 2 * k, dark); }
+    R(-B.c.f / 4, -OH / 2 - 5, B.c.f / 2, 5, '#d9a441');
+    g.fillStyle = '#333'; g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText(B.c.n.split(' (')[0], cx, y0 + (OH / 2 + 9) * k);
+  } else if (o.kind === 'insul') {
+    const k = Math.min(310 / o.len, 200 / o.iw), xr = (o.len / 2 - o.iw / 2) * k, r = o.iw / 2 * k;
+    g.fillStyle = main; g.beginPath(); g.arc(cx - xr, cy, r, Math.PI / 2, Math.PI * 1.5); g.arc(cx + xr, cy, r, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill();
+    C(cx - xr, cy, Math.max(o.wire / 2 + 0.4, 1) * k, bg); C(cx + xr, cy, (o.rope / 2 + 0.4) * k, bg);
+    const hole = Math.max(o.rope / 2 + 0.4, o.wire / 2 + 0.4, 1), inner = o.len - 2 * (o.iw / 2 + hole + 4), n = Math.max(0, Math.floor(inner / 7));
+    for (let i = 0; i < n; i++) { g.fillStyle = dark; g.fillRect(cx + (-inner / 2 + inner / n * (i + 0.5) - 1.2) * k, cy - r, 2.4 * k, 2 * r); }
+    g.fillStyle = '#333'; g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText('провод', cx - xr, cy + r + 16); g.fillText('верёвка', cx + xr, cy + r + 16);
+  } else {
+    const r = anRing(o), Ro = r.od / 2 + anRingT(o) + 0.25, Ri = r.id / 2 - anRingT(o) - 0.25, k = 130 / Ro, N = Math.round(o.turns);
+    C(cx, cy, Ro * k, main); C(cx, cy, r.od / 2 * k, dark); C(cx, cy, r.id / 2 * k, main); C(cx, cy, Ri * k, bg);
+    g.strokeStyle = '#d9822b'; g.lineWidth = Math.max(1.2, o.wire * k);
+    for (let i = 0; i < N; i++) { const a = 2 * Math.PI * i / N; g.beginPath(); g.moveTo(cx + Math.cos(a) * Ri * k, cy + Math.sin(a) * Ri * k); g.lineTo(cx + Math.cos(a) * Ro * k, cy + Math.sin(a) * Ro * k); g.stroke(); }
+  }
+}
+async function anParts(o){
+  if (o.kind === 'node' || o.kind === 'balun') { const n = o.kind === 'node' ? 'Центр диполя' : 'Балун ' + anRing(o).n; return [[n + ': коробка', await anBoxModel(o)], [n + ': крышка', await anLidModel(o)]]; }
+  if (o.kind === 'insul') { const m = await anInsulModel(o); return Array.from({ length:Math.max(1, Math.min(8, Math.round(o.count) || 2)) }, (_, i) => ['Изолятор ' + (i + 1), i ? Float32Array.from(m) : m]); }
+  const m = await anRingModel(o); return [['Насадка на ' + anRing(o).n + ' 1', m], ['Насадка на ' + anRing(o).n + ' 2', Float32Array.from(m)]];
+}
+async function anCreate(){
+  const o = { ...ANT }, err = anCheck(o);
+  if (err) return toast(err);
+  try { localStorage.setItem('m3d.antenna', JSON.stringify(o)); } catch (_) {}
+  closeModal();
+  const msg = await bldBusy(async () => { await cbAdd(await anParts(o)); return 'Детали антенны на столе'; });
+  toast(msg);
+}
+function antennaDialog(){
+  cancelModes(); closeMenu();
+  const opt = (list, cur) => list.map(([v, n]) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${n}</option>`).join('');
+  const num = (k, l, min, max, step, cls) => `<div class="prow ${cls}"><label>${l}</label><input type="number" id="an_${k}" min="${min}" max="${max}" step="${step}" value="${ANT[k]}"></div>`;
+  const sel = (k, l, list, cls = '') => `<div class="prow ${cls}"><label>${l}</label><select id="an_${k}">${opt(list, ANT[k])}</select></div>`;
+  showModal({ title:'Детали антенн', wide:true,
+    body:`<div class="imgbox"><div><canvas id="an_view" width="340" height="300"></canvas><div class="hint" id="an_info"></div></div><div>
+        ${sel('kind', 'Что сделать', [['node','Центр диполя'],['insul','Изоляторы'],['balun','Корпус балуна'],['ring','Насадки на кольцо']])}
+        ${num('f', 'Частота антенны, МГц', 0.5, 500, 0.1, 'f-node f-insul')}
+        ${sel('conn', 'Разъём для кабеля', Object.entries(AN_CONN).map(([k, v]) => [k, v.n]), 'f-node f-balun')}
+        ${sel('ring', 'Кольцо', Object.entries(AN_RINGS).map(([k, v]) => [k, v.n]), 'f-balun f-ring')}
+        ${num('od', 'Наружный диаметр, мм', 8, 90, 0.1, 'f-custom')}${num('id', 'Внутренний диаметр, мм', 3, 87, 0.1, 'f-custom')}${num('rh', 'Высота кольца, мм', 2, 40, 0.1, 'f-custom')}${num('al', 'AL, нГн/вит² (0 — не знаю)', 0, 20000, 1, 'f-custom')}
+        ${num('turns', 'Число витков (канавок)', 3, 80, 1, 'f-ring')}
+        ${num('len', 'Длина, мм', 35, 160, 1, 'f-insul')}${num('iw', 'Ширина, мм', 10, 40, 1, 'f-insul')}${num('th', 'Толщина, мм', 4, 15, 0.5, 'f-insul')}${num('count', 'Штук', 1, 8, 1, 'f-insul')}
+        ${num('wire', 'Толщина провода, мм', 0.3, 5, 0.1, 'f-node f-insul f-balun f-ring')}
+        ${num('rope', 'Толщина верёвки, мм', 2, 10, 0.5, 'f-node f-insul f-balun')}
+      </div></div>`,
+    buttons:[{ label:'Отмена', action:closeModal }, { label:'Создать', primary:true, action:anCreate }],
+    onOpen: body => {
+      const q = s => body.querySelector(s), g = q('#an_view').getContext('2d');
+      const show = () => {
+        for (const el of body.querySelectorAll('.prow[class*=" f-"]')) {
+          const c = el.classList;
+          el.style.display = (c.contains('f-custom') ? (ANT.ring === 'custom' && (ANT.kind === 'balun' || ANT.kind === 'ring')) : c.contains('f-' + ANT.kind)) ? '' : 'none';
+        }
+        anDraw(g, ANT);
+        const err = anCheck(ANT), inf = q('#an_info');
+        if (err) { inf.textContent = '⚠ ' + err; inf.style.color = '#ffb02e'; } else { inf.innerHTML = anInfo(ANT); inf.style.color = ''; }
+      };
+      for (const key of Object.keys(AN_DEF)) {
+        const el = q('#an_' + key); if (!el) continue;
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { ANT[key] = el.type === 'number' ? parseFloat(el.value) : el.value; show(); });
+      }
+      show();
+    } });
+}
+
 /* ======================= Подсказки для всех органов управления ======================= */
 // Ключ — подпись кнопки или пункта меню (без «…» на конце). Подсказка появляется при наведении мыши (title).
 const UI_TIPS = {
@@ -10661,6 +11945,11 @@ const UI_TIPS = {
   'Подставка с именем':'Подставка под фигуру с надписью',
   'Каталог':'Все конструкторы в одном окне с картинками',
   'Ручки для крутилок':'Ручка на вал с насечкой и указателем, шкала вокруг',
+  'Детали антенн':'Центральный узел диполя, изоляторы, корпус балуна и насадки на ферритовые кольца',
+  'Примерка деталей':'Поставьте модели дисплея, тумблеров, батарей и плат в корпус и увидите, что во что упирается',
+  'Окна под детали':'Выберите дисплей, энкодер, тумблер или разъём и щёлкните по стенке — вырез под него готов',
+  'Катушка: расчёт и каркас':'Введите индуктивность или частоту и провод — посчитаются витки и построится каркас с канавками',
+  'Плата по фото':'Сфотографируйте плату, отметьте масштаб и отверстия — получатся стойки точно под неё',
   'Держатели батареек':'Отсеки под AA, AAA, 18650, 21700 и «крону»: для питания с контактами или для хранения',
   'Ножки и подставки':'Ножки разных видов под ваши поделки и держатели для приборов',
   'Корпус для электроники':'Платы, вырезы под разъёмы, приборная панель, любая форма',
@@ -13965,7 +15254,7 @@ cv.addEventListener('pointermove', e => {
   if (tc.dragging) return;
   if (sketching) { sketchMove(e); return; }
   if (measuring) { measureMove(e); return; }
-  if (holeOp) return;
+  if (holeOp || winOp || PM) return;
   if (faceOp) { faceMove(e); return; }
   if (downPos && !downHit && (e.buttons & 1)) {       // тянем рамку по пустому месту
     const r = vp.getBoundingClientRect();
@@ -14011,7 +15300,7 @@ cv.addEventListener('pointerup', e => {
   if (tubing) { tubeClick(e); return; }
   if (sketching) { sketchClick(e); return; }
   if (measuring) { measureClick(e); return; }
-  if (holeOp) return;
+  if (holeOp || winOp || PM) return;
   if (faceOp) { faceClick(e); return; }
   if (MV) return;
   if (arrayOp) { arrayClick(e); return; }
