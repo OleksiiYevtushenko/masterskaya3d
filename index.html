@@ -12140,7 +12140,7 @@ function kfDialog(S){
     : `<input type="number" id="kf_${k}" step="${step || 1}" value="${st[k]}">`}</div>`;
   let timer = 0, seq = 0;
   showModal({ title:S.title, wide:true,
-    body:`<div class="imgbox${S.drawing ? ' dw' : ''}"><div><div id="kf_tips"></div>${S.drawing ? '<div class="cstabs"><button class="mbtn" id="kf_t3">3D вид</button><button class="mbtn" id="kf_t2">Чертёж</button><button class="mbtn" id="kf_save">Скачать чертёж</button></div><div id="kf_draw"></div>' : ''}<canvas id="kf_view" width="680" height="560" style="width:340px;height:280px;background:#e8ecf2;border-radius:8px"></canvas><div class="hint" id="kf_info"></div></div><div>${S.fields.map(row).join('')}</div></div>`,
+    body:`<div class="imgbox${S.drawing ? ' dw' : ''}"><div><div id="kf_tips"></div>${S.drawing ? '<div class="cstabs"><button class="mbtn" id="kf_t3">3D вид</button><button class="mbtn" id="kf_t2">Чертёж</button>' + (S.scheme ? '<button class="mbtn" id="kf_t4">Схема</button>' : '') + '<button class="mbtn" id="kf_save">Скачать чертёж</button></div><div id="kf_draw"></div>' : ''}<canvas id="kf_view" width="680" height="560" style="width:340px;height:280px;background:#e8ecf2;border-radius:8px"></canvas><div class="hint" id="kf_info"></div></div><div>${S.fields.map(row).join('')}</div></div>`,
     buttons:[{ label:'Отмена', action:closeModal }, { label:'Создать', primary:true, action:async () => {
       const o = { ...st }, err = S.check(o); if (err) return toast(err);
       try { localStorage.setItem(S.store, JSON.stringify(o)); } catch (_) {}
@@ -12154,6 +12154,10 @@ function kfDialog(S){
       const issues = () => S.issues ? S.issues(st) : kfAutoIssues(S, st, good);
       const draw = () => {
         if (!S.drawing) return;
+        if (kfTab === 'sc' && S.scheme) {
+          if (!S.check(st)) { q('#kf_draw').classList.remove('broken', 'stale'); q('#kf_draw').innerHTML = S.scheme({ ...st }); }
+          return;
+        }
         const list = issues(), broken = !!S.check(st), badKeys = list.flatMap(e => e.bad), key = JSON.stringify(auto ? st : { ...st, kind:0 });
         if (auto && partsKey !== key && !broken) return;                 // чертёж появится, когда посчитаются детали
         if (key !== dwKey && !(auto && broken)) {
@@ -12183,7 +12187,7 @@ function kfDialog(S){
           const box = document.createElement('div'); box.className = 'tipbox ' + e.level;
           box.innerHTML = `<b>${e.level === 'err' ? '⛔' : '⚠'} ${e.msg}</b><div>💡 ${e.tip}</div><div class="who">Меняйте: ${e.bad.map(name).join(', ')}${e.rel.length ? ` · влияет: ${e.rel.map(name).join(', ')}` : ''}</div><div class="fixes"></div>`;
           for (const f of e.fixes) {
-            const bt = document.createElement('button'); bt.className = 'mbtn'; bt.textContent = f.label;
+            const bt = document.createElement('button'); bt.className = 'mbtn'; bt.textContent = f.label; bt.title = 'Изменить настройку так, чтобы замечание исчезло';
             bt.onclick = () => { apply(f.set); show(); };
             box.querySelector('.fixes').appendChild(bt);
           }
@@ -12192,10 +12196,13 @@ function kfDialog(S){
         }
       };
       const tab = two => {
+        if (two === 'sc' && !S.scheme) two = true;
         kfTab = two;
         q('#kf_draw').style.display = two ? '' : 'none'; view.style.display = two ? 'none' : '';
-        q('#kf_t2').classList.toggle('primary', two); q('#kf_t3').classList.toggle('primary', !two);
-        modalEl.querySelector('.mbox').classList.toggle('xl', two);
+        q('#kf_t2').classList.toggle('primary', two === true); q('#kf_t3').classList.toggle('primary', !two);
+        if (S.scheme) q('#kf_t4').classList.toggle('primary', two === 'sc');
+        q('#kf_save').textContent = two === 'sc' ? 'Скачать схему' : 'Скачать чертёж';
+        modalEl.querySelector('.mbox').classList.toggle('xl', !!two);
         draw();
       };
       const show = () => {
@@ -12217,14 +12224,19 @@ function kfDialog(S){
       };
       for (const [k, , list] of S.fields) q('#kf_' + k).addEventListener(list ? 'change' : 'input', ev => { st[k] = list ? ev.target.value : parseFloat(ev.target.value); show(); });
       show();
+      // подсказки при наведении: на подпись, поле и кнопки
+      if (S.tips) for (const [k] of S.fields) if (S.tips[k]) { const el = q('#kf_' + k), row = el.closest('.prow'); row.title = el.title = S.tips[k]; }
+      for (const [sel, tip] of [['#kf_t3', 'Объёмный вид того, что получится'], ['#kf_t2', 'Размеры на видах. Зелёным отмечено то, что изменилось'], ['#kf_t4', 'Как соединить катушки, куда идёт ток и где полюса N и S'], ['#kf_save', 'Сохранить чертёж файлом, чтобы открыть в браузере и распечатать']]) if (q(sel)) q(sel).title = tip;
+      for (const bt of modalEl.querySelectorAll('.mbtns button')) bt.title = bt.classList.contains('primary') ? 'Поставить детали на стол с этими настройками' : 'Закрыть окно, ничего не создавая';
       if (S.drawing) {
-        q('#kf_t3').onclick = () => tab(false); q('#kf_t2').onclick = () => tab(true);
+        q('#kf_t3').onclick = () => tab(false); q('#kf_t2').onclick = () => tab(true); if (S.scheme) q('#kf_t4').onclick = () => tab('sc');
         q('#kf_save').onclick = () => {
           const err = S.check(st); if (err) return toast(err);
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob([S.drawing({ ...st }, null).svg], { type:'image/svg+xml' }));
-          a.download = S.drawName + '.svg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-          toast('Чертёж сохранён. Откройте его в браузере и нажмите Ctrl+P, чтобы распечатать');
+          const sc = kfTab === 'sc' && S.scheme;
+          a.href = URL.createObjectURL(new Blob([sc ? S.scheme({ ...st }) : S.drawing({ ...st }, null).svg], { type:'image/svg+xml' }));
+          a.download = (sc ? 'схема_катушек' : S.drawName) + '.svg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          toast((sc ? 'Схема сохранена' : 'Чертёж сохранён') + '. Откройте его в браузере и нажмите Ctrl+P, чтобы распечатать');
         };
         tab(kfTab);
       }
@@ -13865,7 +13877,7 @@ function lyStart(){
 }
 
 /* ======================= Разборная катушка на стойках ======================= */
-const RS_DEF = { kind:'asm', rod:19.6, Lr:61.6, tube:'print', od:23.5, Lt:57.6, D:32.5, f:5, wire:1.06, layers:1, n:2, pitch:33.5, H:27.5, cl:0.4, grip:1, wout:3.5, tm:'3', ns:5.5, nt:2.4, nd:3, cm:'3', step:0, dir:'r', tabW:14, tabD:4, style:'sport' };
+const RS_DEF = { kind:'asm', rod:19.6, Lr:61.6, tube:'print', od:23.5, Lt:57.6, D:32.5, f:5, wire:1.06, layers:1, n:2, pitch:33.5, H:27.5, cl:0.4, grip:1, wout:3.5, tm:'3', ns:5.5, nt:2.4, nd:3, cm:'3', step:0, dir:'r', tabW:14, tabD:4, style:'sport', conn:'s', poles:'opp' };
 const RS = kfLoad('m3d.rspool6', RS_DEF);
 const RS_BT = 3, RS_WEB = 2, RS_SIDE = 2, RS_LIP = 1.4;   // RS_LIP: отступ шипа от наружной грани, эта стенка не даёт ему выпасть
 const RS_NUTS = { '2.5':[2.5, 5, 2], '3':[3, 5.5, 2.4], '4':[4, 7, 3.2], '5':[5, 8, 4] };   // резьба, гайка «под ключ», толщина гайки
@@ -13914,7 +13926,7 @@ function rsTube(pts, r, sides){               // труба вдоль лома�
 // провод одной катушки: клемма → отверстие → канавка → отверстие → витки → клемма
 function rsWire(o, g, x0){
   const { sp, per } = rsTurns(o, g), L = Math.max(1, Math.round(o.layers)), hand = o.dir === 'l' ? -1 : 1, TAU = Math.PI * 2;
-  const dh = o.wire + 0.5, deep = Math.min(o.wire * 1.15, o.f - 2.5), ra = g.od / 2 + 0.05 + dh / 2, rb = Math.max(ra, g.R - 2.2);
+  const dh = o.wire + 0.5, deep = Math.min(o.wire * 1.15, o.f - 2.5), ra = rsRa(o, g), rb = Math.max(ra, g.R - 2.2);
   const flange = (s, r, deg) => [x0 + (s > 0 ? 1 : -1) * r * Math.cos(deg * Math.PI / 180), g.H + r * Math.sin(deg * Math.PI / 180)];   // [x, z] точки щёчки s
   const angle = (x, z) => Math.atan2(hand * (x - x0), z - g.H);
   const y0 = -g.Wl / 2 + o.wire / 2 + 0.02, y1 = -y0, rad = l => g.od / 2 + o.wire * (l + 0.5) + 0.05;
@@ -13996,6 +14008,14 @@ function rsIssues(o, probe){
 const rsCheck = o => (rsIssues(o).find(e => e.level === 'err') || {}).msg;
 function rsInfo(o){
   const g = rsG(o), { sp, per, N } = rsTurns(o, g), layers = Math.round(o.layers);
+  if (o.kind === 'test') return [
+    `<b>Что проверить после печати:</b>`,
+    `1. Шип входит в паз сверху без силы и не выходит вбок. Щёчка с подпоркой: подпорку отломите`,
+    `2. Стержень ⌀${r2(o.rod)} входит в щёчку и держится${+o.grip ? '' : ' (сейчас выбрано «Свободно»)'}`,
+    ...(g.own ? [`3. Ваша трубка ⌀${r2(g.od)} плотно входит в щёчку`] : ['3. Отрезок трубки садится в щёчку выступом в паз']),
+    `4. Провод ${r2(o.wire)} мм проходит в оба отверстия щёчки`,
+    `5. Гайки М${g.hw.d} и М${g.hw.cd} задвигаются сбоку и не проворачиваются, винты проходят`,
+    `Стержень или шип идут туго: увеличьте «Зазор» на 0,1. Болтаются: уменьшите. Не подошли гайки, трубка или отверстия: напишите мне, что именно`];
   const Dm = g.od + layers * o.wire, len = Math.PI * Dm * N / 1000, ohm = 0.0175 * len / (Math.PI * o.wire * o.wire / 4);
   const ri = Dm / 2 / 25.4, li = per * sp / 25.4, uH = ri * ri * N * N / (9 * ri + 10 * li);
   return [
@@ -14019,7 +14039,7 @@ async function rsFlange(o, g, mode){
   if (mode === 'loose' && key) cuts.push(cbPrism(kfRectP(-1.6, 1.6, -g.od / 2 - 1.35, -g.od / 2 + 0.6), [], g.web, o.f + 1));
   // два отверстия для провода и канавка между ними: вывел наружу, уложил, вернул внутрь
   const dh = o.wire + 0.5, w = o.wire * 0.5, deep = Math.min(o.wire * 1.15, o.f - 2.5);
-  const ra = g.od / 2 + 0.05 + dh / 2, rb = Math.max(ra, g.R - 2.2), ta = 300, tb = 240;
+  const ra = rsRa(o, g), rb = Math.max(ra, g.R - 2.2), ta = 300, tb = 240;
   const P = (r, deg) => [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)];
   const N = 16, mid = Array.from({ length:N + 1 }, (_, i) => [ra + (rb - ra) * i / N, ta + (tb - ta) * i / N]);
   const band = mid.map(([r, a]) => P(r - w, a)).concat(mid.map(([r, a]) => P(r + w, a)).reverse());
@@ -14035,6 +14055,8 @@ async function rsFlange(o, g, mode){
   }
   return cbBool(base, add, 'add');
 }
+// радиус отверстия у трубки: между ним и гнездом трубки остаётся стенка 0,8 мм
+const rsRa = (o, g) => g.od / 2 + 0.875 + (o.wire + 0.5) / 2;
 const rsSpan = (g, s) => s > 0 ? [g.yi, g.face] : [-g.face, -g.yi];
 const rsGroove = (o, g, s) => g.xs.map(x => kfYcyl(x, g.H, g.R + o.cl, ...(s > 0 ? [g.yi - 1, g.face + 1] : [-g.face - 1, -g.yi + 1]), 96));
 const rsPinY = (g, s) => s * (g.yi + g.face) / 2;
@@ -14069,7 +14091,7 @@ async function rsBase(o, g){                 // корпус одной дета
     const [y0, y1] = rsSpan(g, s);
     let wall = cbPrism(kfRectP(-g.hx, g.hx, y0, y1), [], 0.02, g.H);
     const cuts = rsGroove(o, g, s), yp = rsPinY(g, s);
-    for (const x of g.xs) cuts.push(cbPrism(kfRectP(x - o.tabW / 2 - 0.2, x + o.tabW / 2 + 0.2, ...[s * (g.Lh - RS_LIP - g.tabT - 0.15), s * (g.Lh - RS_LIP + 0.15)].sort((a, b) => a - b)), [], g.H - g.R - o.tabD - 0.3, g.H - g.R + 3));   // паз под шип
+    for (const x of g.xs) cuts.push(cbPrism(kfRectP(x - o.tabW / 2 - o.cl / 2, x + o.tabW / 2 + o.cl / 2, ...[s * (g.Lh - RS_LIP - g.tabT - 0.15), s * (g.Lh - RS_LIP + 0.15)].sort((a, b) => a - b)), [], g.H - g.R - o.tabD - 0.3, g.H - g.R + 3));   // паз под шип
     for (const k of [-1, 1]) cuts.push(cbPrism(cbCircle(k * g.pinX, yp, g.hw.cd / 2 + 0.2, 24), [], g.H - 7.6 - g.hw.cm, g.H + 1),
       rsNut(k * g.pinX, yp, s * (g.yi - 1), g.H - 4.6 - g.hw.cm, g.hw.cs, g.hw.cm));                // гайка крышки заходит изнутри корпуса
     add.push(await cbBool(wall, cuts, 'sub'));
@@ -14110,6 +14132,9 @@ async function rsPrint(o){
     const [y0, y1] = rsSpan(g, s);
     rep('Крышка катушек', wmMap(await rsCap(o, g, s), (x, y, z) => s > 0 ? [x, z - g.H, y1 - y] : [-x, z - g.H, y - y0]), 1);
   }
+  return rsLay(rows);
+}
+function rsLay(rows){
   const out = []; let y = 0;
   for (const row of rows) {
     const p = row[0][1]; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
@@ -14119,6 +14144,23 @@ async function rsPrint(o){
     y -= y1 - y0 + 6;
   }
   out.keep = true; return out;
+}
+// пробный кусок: проверить паз, отверстия, гайки и посадки без печати всего корпуса
+async function rsTest(o){
+  const g = rsG(o), s = g.hw, w = o.tabW / 2 + 5, z0 = Math.max(0, g.H - g.R - o.tabD - 2.8), z1 = g.H - g.R + 9;
+  const pad = cbPrism(kfRectP(-(o.tabW / 2 - 1.5), o.tabW / 2 - 1.5, -(g.R + o.tabD - 0.3), -(g.R + 0.6)), [], 0, RS_LIP - 0.25);
+  const flange = Array.from(await rsFlange(o, g, 'loose')).concat(Array.from(pad));
+  const wall = await cbBool(cbPrism(kfRectP(-w, w, g.yi, g.face), [], z0, z1), [kfYcyl(0, g.H, g.R + o.cl, g.yi - 1, g.face + 1, 96),
+    cbPrism(kfRectP(-o.tabW / 2 - o.cl / 2, o.tabW / 2 + o.cl / 2, g.face - RS_LIP - g.tabT - 0.15, g.face - RS_LIP + 0.15), [], g.H - g.R - o.tabD - 0.3, g.H - g.R + 3)], 'sub');
+  const cx = s.bx + s.cs + 6, ch = RS_BT + s.cm + 6;
+  let nut = cbPrism(kfRectP(-s.bx - 2, cx + s.cs + 2, -Math.max(s.by, s.cs) - 2, Math.max(s.by, s.cs) + 2), [], 0, RS_BT);
+  nut = await cbBool(nut, [cbPrism(kfRectP(-s.bx, s.bx, -s.by, s.by), [], RS_BT - 0.5, s.top), cbPrism(kfRectP(cx - s.cs, cx + s.cs, -s.cs, s.cs), [], RS_BT - 0.5, ch)], 'add');
+  nut = await cbBool(nut, [cbPrism(cbCircle(0, 0, s.d / 2 + 0.2, 24), [], 1.2, s.top + 1), rsNut(0, 0, -(s.by + 0.7), RS_BT + 0.8, s.s, s.m),
+    cbPrism(cbCircle(cx, 0, s.cd / 2 + 0.2, 24), [], 1.2, ch + 1), rsNut(cx, 0, -(s.cs + 0.7), RS_BT + 1.4, s.cs, s.cm)], 'sub');
+  const first = [['Пробная щёчка с шипом', flange]];
+  if (!g.own) first.push(['Пробный отрезок трубки', await cbBool(cbPrism(cbCircle(0, 0, g.od / 2, 72), [cbCircle(0, 0, g.hole / 2, 72)], 0, 14),
+    [cbPrism(kfRectP(-1.5, 1.5, -g.od / 2 - 1.2, -g.od / 2 + 0.5), [], 0, 14)], 'add')]);
+  return rsLay([first, [['Пробный паз', wmMap(wall, (x, y, z) => [x, y, z - z0])]], [['Пробные гнёзда гаек', nut]]]);
 }
 async function rsAsm(o){                  // всё в сборе: [имя, треугольники, цвет]
   const g = rsG(o), { H, Lh } = g, out = [], PL = '#2f9be0';
@@ -14146,6 +14188,7 @@ async function rsAsm(o){                  // всё в сборе: [имя, тр
 }
 async function rsParts(o){
   if (o.kind === 'print') return rsPrint(o);
+  if (o.kind === 'test') return rsTest(o);
   const out = await rsAsm(o); out.keep = true; return out;
 }
 const RS_DIMS = { tabW:['tabW'], tabD:['tabD'], step:['turns'], rod:['rod', 'rod1'], Lr:['Lr'], od:['od'], Lt:['tube'], D:['D1', 'D2', 'D3'], f:['f'], wire:['wire'], pitch:['pitch'], H:['H'], tm:['screw', 'sw', 'sh', 'hr'] };
@@ -14229,7 +14272,7 @@ function rsDrawing(o, prev, badKeys = []){
   // 3. щёчка снаружи
   { const sc = 250 / (2 * g.R + o.tabD + 3), cx = 225, cy = 545, P = (r, a) => [cx + r * Math.cos(a * Math.PI / 180) * sc, cy - r * Math.sin(a * Math.PI / 180) * sc];
     title(14, 394, '3. Щёчка (снаружи)');
-    const dh = o.wire + 0.5, ra = g.od / 2 + 0.05 + dh / 2, rb = Math.max(ra, g.R - 2.2);
+    const dh = o.wire + 0.5, ra = rsRa(o, g), rb = Math.max(ra, g.R - 2.2);
     rect(cx - o.tabW / 2 * sc, cy + (g.R - 1) * sc, o.tabW * sc, (o.tabD + 1) * sc, 'part flange');
     circ(cx, cy, g.R * sc, 'part flange'); circ(cx, cy, g.hole / 2 * sc, 'void');
     const pts = Array.from({ length:17 }, (_, i) => P(ra + (rb - ra) * i / 16, 300 - 60 * i / 16).map(v => v.toFixed(1)).join(' '));
@@ -14282,14 +14325,115 @@ ${K.out.join('\n')}
   return { svg, vals:now };
 }
 
+const RS_TIPS = {
+  conn:'Как соединить катушки. Последовательно: сопротивление складывается. Параллельно: уменьшается, ток больше',
+  poles:'Разные: N и S чередуются, как у подковообразного магнита. Одинаковые: все N с одной стороны',
+  kind:'Что показать и создать: катушку в сборе, провод с клеммами, детали для печати или маленький пробный кусок',
+  rod:'Диаметр железного стержня. Меняется отверстие под него в трубке и щёчках',
+  Lr:'Длина стержня. Меняется длина катушки и всего корпуса, торцы стержня остаются открытыми',
+  tube:'Трубка под провод: напечатать вместе со щёчкой или взять свою готовую',
+  od:'Наружный диаметр трубки, на которую мотается провод. Больше диаметр: толще стенка и длиннее провод',
+  Lt:'Длина вашей готовой трубки. Работает, только если выбрано «Своя готовая»',
+  D:'Наружный диаметр щёчек (боковых шайб). Определяет, сколько слоёв провода поместится',
+  f:'Толщина щёчки. Толще: крепче, но меньше места для витков',
+  wire:'Диаметр провода вместе с лаком. Влияет на число витков, длину провода и отверстия для него',
+  layers:'Сколько слоёв провода намотано друг на друга',
+  step:'Расстояние между соседними витками. 0: виток к витку',
+  dir:'В какую сторону мотать: правая или левая спираль. От этого зависят полюса магнита',
+  n:'Сколько катушек стоит в одном корпусе',
+  pitch:'Расстояние между осями соседних стержней',
+  H:'Высота оси стержня над дном корпуса (над столом)',
+  tabW:'Ширина шипа внизу щёчки. Шире: катушка устойчивее в пазу',
+  tabD:'На сколько шип выступает вниз. Больше: катушка глубже сидит в пазу',
+  style:'Внешний вид корпуса: со скосами и щелями или простой прямоугольный',
+  wout:'Толщина провода, который выходит из корпуса. Меняются отверстия в правом борту',
+  tm:'Винт и гайка клемм под катушками, к которым крепится провод',
+  nd:'Диаметр винта своей гайки. Работает, только если выбрана «Своя»',
+  ns:'Размер своей гайки «под ключ», между плоскими гранями. Только для «Своя»',
+  nt:'Толщина своей гайки. Только для «Своя»',
+  cm:'Винты и гайки, которыми крышки прижимают катушки к корпусу',
+  grip:'Держать стержень рёбрышками, чтобы не выпадал, или оставить свободным',
+  cl:'Запас между деталями. Туго входит: увеличьте. Болтается: уменьшите',
+};
+// схема подключения: вид сверху, ток, перемычки и полюса на торцах
+function rsCircuit(o){
+  const g = rsG(o), n = g.n, hand = o.dir === 'l' ? -1 : 1, { sp, N } = rsTurns(o, g), Dm = g.od + Math.round(o.layers) * o.wire;
+  const one = 0.0175 * Math.PI * Dm * N / 1000 / (Math.PI * o.wire * o.wire / 4);
+  // dir: +1 — ток от начала (Н) к концу (К); north: +1 — северный полюс сзади
+  const coils = Array.from({ length:n }, (_, i) => { const dir = o.poles === 'same' ? 1 : i % 2 ? -1 : 1; return { i, dir, north:hand * dir, from:dir > 0 ? 'Н' : 'К', to:dir > 0 ? 'К' : 'Н' }; });
+  const wires = [], id = (c, t) => `${c.i + 1}${t}`;
+  if (o.conn === 'p') { wires.push(['+', coils.map(c => id(c, c.from))], ['−', coils.map(c => id(c, c.to))]); }
+  else { wires.push(['+', [id(coils[0], coils[0].from)]]); for (let i = 1; i < n; i++) wires.push(['перемычка', [id(coils[i - 1], coils[i - 1].to), id(coils[i], coils[i].from)]]); wires.push(['−', [id(coils[n - 1], coils[n - 1].to)]]); }
+  return { coils, wires, n, one, total:o.conn === 'p' ? one / n : one * n };
+}
+function rsScheme(o){
+  const c = rsCircuit(o), out = [], col = Math.min(210, 720 / c.n), x0 = 400 - col * (c.n - 1) / 2, cx = i => x0 + col * i, w = 44;
+  const text = (x, y, s, cls = 't', a = 'middle') => out.push(`<text class="${cls}" x="${x}" y="${y}" text-anchor="${a}">${s}</text>`);
+  const path = (d, cls) => out.push(`<path class="${cls}" d="${d}"/>`), dot = (x, y, cls) => out.push(`<circle class="${cls} dot" cx="${x}" cy="${y}" r="4.5"/>`);
+  const termY = t => t === 'К' ? 112 : 458, term = s => ({ x:cx(parseInt(s) - 1), y:termY(s.slice(-1)), back:s.slice(-1) === 'К' });
+  // провода
+  const used = { '+':[], '−':[] };
+  for (const [kind, list] of c.wires) {
+    if (kind === 'перемычка') {
+      const a = term(list[0]), b = term(list[1]);
+      if (a.back === b.back) { const y = a.back ? 84 : 486; path(`M${a.x} ${a.y}V${y}H${b.x}V${b.y}`, 'jump'); }
+      else { const m = (a.x + b.x) / 2; path(`M${a.x} ${a.y}V${a.back ? 84 : 486}H${m}V${b.back ? 84 : 486}H${b.x}V${b.y}`, 'jump'); }
+    } else for (const s of list) used[kind].push(term(s));
+  }
+  for (const [kind, cls, top, bot, xs] of [['+', 'plus', 56, 514, 822], ['−', 'minus', 70, 534, 870]]) {
+    const ys = [];
+    for (const back of [true, false]) {
+      const list = used[kind].filter(p => p.back === back); if (!list.length) continue;
+      const y = back ? top : bot, left = Math.min(...list.map(p => p.x)); ys.push(y);
+      path(`M${left} ${y}H${xs}`, cls);
+      for (const p of list) { path(`M${p.x} ${p.y}V${y}`, cls); dot(p.x, y, cls); }
+    }
+    const sy = kind === '+' ? 260 : 320;
+    path(`M${xs} ${Math.min(sy, ...ys)}V${Math.max(sy, ...ys)}`, cls); dot(xs, sy, cls);
+    text(xs + 18, sy + 8, kind, 'sign ' + cls + 't');
+  }
+  text(870, 560, 'к питанию', 'small');
+  // катушки
+  for (const k of c.coils) {
+    const x = cx(k.i), nTop = k.north > 0;
+    path(`M${x} 112V150M${x} 420V458`, 'lead');
+    out.push(`<rect class="rod" x="${x - 18}" y="150" width="36" height="270"/><rect class="wind" x="${x - w}" y="182" width="${2 * w}" height="206"/>`);
+    for (let y = 190; y < 386; y += 9) path(`M${x - w} ${y}l${2 * w} ${(o.dir === 'l' ? 6 : -6)}`, 'turn');
+    out.push(`<rect class="flange" x="${x - w - 7}" y="172" width="${2 * w + 14}" height="10"/><rect class="flange" x="${x - w - 7}" y="388" width="${2 * w + 14}" height="10"/>`);
+    for (const y of [235, 285, 335]) { const a = k.north;                 // стрелка тока поверх витков
+      path(`M${x - 30 * a} ${y}H${x + 16 * a}`, 'arrow'); path(`M${x + 34 * a} ${y}L${x + 12 * a} ${y - 10}V${y + 10}Z`, 'head'); }
+    for (const [y, north] of [[150, nTop], [420, !nTop]]) { out.push(`<circle class="${north ? 'north' : 'south'}" cx="${x}" cy="${y}" r="16"/>`); text(x, y + 6, north ? 'N' : 'S', 'pole'); }
+    for (const t of ['К', 'Н']) { const y = termY(t); out.push(`<circle class="term" cx="${x}" cy="${y}" r="10"/>`); text(x + 16, y + 5, `${k.i + 1}${t}`, 'b', 'start'); }
+  }
+  text(14, 26, 'Схема подключения (вид сверху)', 'h', 'start');
+  text(400, 46, 'задняя сторона', 'small'); text(400, 556, 'передняя сторона', 'small');
+  // что с чем соединять
+  let y = 586;
+  const line = (s, cls = 't') => { text(14, y, s, cls, 'start'); y += 22; };
+  line('Что соединить:', 'b');
+  for (const [kind, list] of c.wires) line(kind === 'перемычка' ? `Перемычка: клемма ${list[0]} → клемма ${list[1]}` : `Провод «${kind}»: ${list.length > 1 ? 'клеммы' : 'клемма'} ${list.join(', ')}`);
+  line(`${c.n > 1 ? (o.conn === 'p' ? 'Параллельно' : 'Последовательно') + `: общее сопротивление около ${dwNum(c.total)} Ом (одна катушка ${dwNum(c.one)} Ом)` : `Сопротивление около ${dwNum(c.one)} Ом`}`, 'b');
+  if (c.n > 1) line(o.poles === 'same' ? 'Соседние полюса одинаковые: для подковообразного магнита это не подходит' : 'Соседние полюса разные: как у подковообразного магнита, ярмо усилит притяжение');
+  line(`Намотка ${o.dir === 'l' ? 'левая' : 'правая'}, все катушки мотайте одинаково. Н — начало обмотки, К — конец`);
+  if (c.total < 2) line(`Внимание: сопротивление мало. От 1,5 В пойдёт около ${dwNum(Math.round(1.5 / c.total))} А, от 12 В — ${dwNum(Math.round(12 / c.total))} А. Нужен блок питания с ограничением тока`, 'warn');
+  line('Полюса можно проверить компасом. Если поменять «+» и «−», все полюса поменяются местами');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 ${y}" width="920" height="${y}" font-family="Arial, sans-serif">
+<style>.t{font-size:14px;fill:#16202c}.b{font-size:14px;font-weight:bold;fill:#16202c}.h{font-size:16px;font-weight:bold;fill:#16202c}.small{font-size:12px;fill:#5b6875}.warn{font-size:14px;font-weight:bold;fill:#c02a10}
+.rod{fill:#c5cad1;stroke:#16202c}.wind{fill:#e99a55;stroke:#6d3a17}.turn{stroke:#a55a20;stroke-width:1;fill:none}.flange{fill:#3a8ed0;stroke:#16202c}
+.arrow{stroke:#10233a;stroke-width:5;fill:none}.head{fill:#10233a}.north{fill:#d6202a}.south{fill:#1c5fc4}.pole{font-size:17px;font-weight:bold;fill:#fff}
+.term{fill:#e0bd6e;stroke:#16202c;stroke-width:1.5}.lead{stroke:#a55a20;stroke-width:3;fill:none}
+.plus{stroke:#d6202a;stroke-width:3;fill:none}.minus{stroke:#222;stroke-width:3;fill:none}.jump{stroke:#8a3ab9;stroke-width:3;fill:none}
+.dot.plus{fill:#d6202a;stroke:none}.dot.minus{fill:#222;stroke:none}.sign{font-size:24px;font-weight:bold}.plust{fill:#d6202a}.minust{fill:#222}</style>
+<rect width="920" height="${y}" fill="#fff"/>${out.join('\n')}</svg>`;
+}
 function spoolDialog(){
-  kfDialog({ title:'Разборная катушка на стойках', store:'m3d.rspool6', st:RS, check:rsCheck, issues:rsIssues, info:rsInfo, parts:rsParts, done:'Катушка на стойках на столе', drawing:rsDrawing, drawName:'чертеж_катушки',
+  kfDialog({ title:'Разборная катушка на стойках', store:'m3d.rspool6', st:RS, check:rsCheck, issues:rsIssues, info:rsInfo, parts:rsParts, done:'Катушка на стойках на столе', drawing:rsDrawing, drawName:'чертеж_катушки', tips:RS_TIPS, scheme:rsScheme,
     create:async o => {
-      const list = o.kind !== 'print' ? await rsAsm(o) : (await rsPrint(o)).map(([n, pos]) => [n, pos, null]);
+      const list = o.kind === 'asm' || o.kind === 'wire' ? await rsAsm(o) : (await rsParts(o)).map(([n, pos]) => [n, pos, null]);
       const ms = list.map(([n, pos, col]) => cbPlace(pos, n, col ? new THREE.Color(col).getHex() : DEFAULT_COLOR));
       bldReplace([], ms);
     },
-    fields:[['kind', 'Что сделать', [['asm', 'Показать в сборе'], ['wire', 'Провод и подключение'], ['print', 'Детали для печати']], ''],
+    fields:[['kind', 'Что сделать', [['asm', 'Показать в сборе'], ['wire', 'Провод и подключение'], ['print', 'Детали для печати'], ['test', 'Пробный кусок (проверить зазоры)']], ''],
       ['rod', 'Стержень ⌀, мм', null, '', 0.1], ['Lr', 'Длина стержня, мм', null, '', 0.1],
       ['tube', 'Трубка', [['print', 'Напечатать'], ['own', 'Своя готовая']], ''],
       ['od', 'Трубка: наружный ⌀, мм', null, '', 0.1], ['Lt', 'Длина своей трубки, мм', null, '', 0.1],
@@ -14297,6 +14441,8 @@ function spoolDialog(){
       ['wire', 'Провод ⌀, мм', null, '', 0.01], ['layers', 'Слоёв провода', null, '', 1],
       ['step', 'Шаг намотки, мм (0 — вплотную)', null, '', 0.1], ['dir', 'Направление намотки', [['r', 'Правая'], ['l', 'Левая']], ''],
       ['n', 'Катушек', null, '', 1], ['pitch', 'Между центрами стержней, мм', null, '', 0.5], ['H', 'От пола до центра, мм', null, '', 0.5],
+      ['conn', 'Соединение катушек', [['s', 'Последовательно'], ['p', 'Параллельно']], ''],
+      ['poles', 'Полюса соседних катушек', [['opp', 'Разные (подкова)'], ['same', 'Одинаковые']], ''],
       ['tabW', 'Шип: ширина, мм', null, '', 0.5], ['tabD', 'Шип: выступ, мм', null, '', 0.5],
       ['style', 'Корпус', [['sport', 'Спорт (скосы и грани)'], ['box', 'Простой']], ''],
       ['wout', 'Наружный провод ⌀, мм', null, '', 0.5],
